@@ -80,6 +80,13 @@ set(GAME_SOURCES
   dou_dizhu/dou_dizhu.h
   dou_dizhu/dou_dizhu_utils.cc
   dou_dizhu/dou_dizhu_utils.h
+  dune_imperium/base_game_cards.cc
+  dune_imperium/base_game_cards.h
+  dune_imperium/base_game_cards_api.cc
+  dune_imperium/dune_imperium.cc
+  dune_imperium/dune_imperium.h
+  dune_imperium/base_game_setup.cc
+  dune_imperium/base_game_setup.h
   efg_game/efg_game.cc
   efg_game/efg_game.h
   efg_game/efg_game_data.cc
@@ -473,6 +480,18 @@ add_test(dou_dizhu_test dou_dizhu_test)
 add_executable(dou_dizhu_utils_test dou_dizhu/dou_dizhu_utils_test.cc ${OPEN_SPIEL_OBJECTS}
                $<TARGET_OBJECTS:tests>)
 add_test(dou_dizhu_utils_test dou_dizhu_utils_test)
+
+add_executable(base_game_cards_test dune_imperium/base_game_cards_test.cc ${OPEN_SPIEL_OBJECTS}
+               $<TARGET_OBJECTS:tests>)
+add_test(base_game_cards_test base_game_cards_test)
+
+add_executable(base_game_setup_test dune_imperium/base_game_setup_test.cc ${OPEN_SPIEL_OBJECTS}
+               $<TARGET_OBJECTS:tests>)
+add_test(base_game_setup_test base_game_setup_test)
+
+add_executable(dune_imperium_test dune_imperium/dune_imperium_test.cc ${OPEN_SPIEL_OBJECTS}
+               $<TARGET_OBJECTS:tests>)
+add_test(dune_imperium_test dune_imperium_test)
 
 add_executable(efg_game_test efg_game/efg_game_test.cc ${OPEN_SPIEL_OBJECTS}
                $<TARGET_OBJECTS:tests>)

@@ -1,0 +1,3640 @@
+{
+  "source": "https://dunecardshub.com/api/cards?limit=1000",
+  "expansion": "Dune: Imperium",
+  "type_counts": {
+    "imperium": 43,
+    "intrigue": 34,
+    "leader": 8,
+    "conflict": 18,
+    "other": 10,
+    "location": 22
+  },
+  "cards": [
+    {
+      "source_id": 210,
+      "name": "Sardaukar Legion",
+      "slug": "dune-imperium-sardaukar-legion",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Sardaukar Legion cost 5 persuasion, has Emperor faction tag. You can send an agent to Emperor or Landsraad locations. Recruit 2 troops. On reveal you gain 1 persuasion and deploy up to three troops from your garrison to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-sardaukar-legion.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 211,
+      "name": "Dr. Yueh",
+      "slug": "dune-imperium-dr-yueh",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Dr. Yueh cost 1 persuasion. You can send an agent to City spaces. Draw a card from your deck. On reveal you gain 1 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-dr-yueh.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 212,
+      "name": "Assassination Mission",
+      "slug": "dune-imperium-assassination-mission",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Assassination Mission cost 1 persuasion. Card has no agent icons and agent box is empty. When this card is trashed: gain 4 solari. On reveal you gain 1 solari and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-assassination-mission.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Solari",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 213,
+      "name": "Sardaukar Infantry",
+      "slug": "dune-imperium-sardaukar-infantry",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Sardaukar Infantry cost 1 persuasion, has Emperor faction tag. Card has no agent icons and agent box is empty. On reveal you gain 1 persuasion and 2 swords.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-sardaukar-infantry.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 214,
+      "name": "Bene Gesserit Initiate",
+      "slug": "dune-imperium-bene-gesserit-initiate",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Bene Gesserit Initiate cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Landsraad, City, or Spice Trade spaces. Draw a card from your deck. On reveal you gain 1 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-bene-gesserit-initiate.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 215,
+      "name": "Guild Administrator",
+      "slug": "dune-imperium-guild-administrator",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Guild Administrator cost 2 persuasion, has Spacing Guild faction tag. You can send an agent to Spacing Guild or Spice Trade spaces. You may trash one card from your hand, discard pile, or in play. On reveal you gain 1 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-guild-administrator.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Trash",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 216,
+      "name": "The Voice",
+      "slug": "dune-imperium-the-voice",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "The Voice cost 2 persuasion, has Bene Gesserit faction tag. You can send an agent to City or Spice Trade spaces. Choose any board space. Opponents can't send their next Agents there this round. On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-the-voice.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 217,
+      "name": "Scout",
+      "slug": "dune-imperium-scout",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Scout cost 1 persuasion. You can send an agent to City or Spice Trade spaces. On reveal you gain 1 persuasion, 1 sword and you may retreat up to two of your troops.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-scout.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 218,
+      "name": "Imperial Spy",
+      "slug": "dune-imperium-imperial-spy",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Imperial Spy cost 2 persuasion, has Emperor faction tag. You can send an agent to Emperor locations. You may trash this card to draw 1 Intrigue. On reveal you gain 1 persuasion and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-imperial-spy.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 219,
+      "name": "Bene Gesserit Sister",
+      "slug": "dune-imperium-bene-gesserit-sister",
+      "type": "imperium",
+      "base_count": 3,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Bene Gesserit Sister cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Bene Gesserit or Landsraad locations. On reveal you gain 2 persuasion or 2 swords.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-bene-gesserit-sister.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 220,
+      "name": "Missionaria Protectiva",
+      "slug": "dune-imperium-missionaria-protectiva",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Missionaria Protectiva cost 1 persuasion, has Bene Gesserit faction tag. You can send an agent to City spaces. If you have another Bene Gesserit card in play gain 1 Influence with any Faction. On reveal you gain 1 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-missionaria-protectiva.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 221,
+      "name": "Spice Hunter",
+      "slug": "dune-imperium-spice-hunter",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Spice Hunter cost 2 persuasion, has Fremen faction tag. You can send an agent to Fremen or Spice Trade spaces. On reveal you gain 1 persuasion, 1 sword and if you have Fremen Bond gain 1 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-spice-hunter.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 222,
+      "name": "Spice Smugglers",
+      "slug": "dune-imperium-spice-smugglers",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Spice Smugglers cost 2 persuasion, has Spacing Guild faction tag. You can send an agent to City spaces. You may pay 2 spice to gain 1 Influence with Spacing Guild faction and 3 solari. On reveal you gain 1 persuasion and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-spice-smugglers.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Faction: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Solari",
+          "value": 3
+        },
+        {
+          "group": "on_play",
+          "name": "Spacing Guild bump",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 223,
+      "name": "Fedaykin Death Commando",
+      "slug": "dune-imperium-fedaykin-death-commando",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Fedaykin Death Commando cost 3 persuasion, has Fremen faction tag. You can send an agent to City or Spice Trade spaces. You may trash one card from your hand, discard pile, or in play. On reveal you gain 1 persuasion and if you have Fremen Bond gain 3 swords.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-fedaykin-death-commando.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Trash",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 224,
+      "name": "Gene Manipulation",
+      "slug": "dune-imperium-gene-manipulation",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Gene Manipulation cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Landsraad or City spaces. You may trash one card from your hand, discard pile, or in play and if you have another Bene Gesserit card in play gain 2 spice. On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-gene-manipulation.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Trash",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 225,
+      "name": "Guild Bankers",
+      "slug": "dune-imperium-guild-bankers",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Guild Bankers cost 3 persuasion, has Spacing Guild faction tag. You can send an agent to Emperor, Spacing Guild, or Landsraad locations. On reveal The Spice Must Flow costs 3 less persuasion to acquire this turn.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-guild-bankers.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 226,
+      "name": "CHOAM Directorship",
+      "slug": "dune-imperium-choam-directorship",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "CHOAM Directorship cost 8 persuasion. On acquire: gain 1 Influence with Emperor faction, 1 Influence with Spacing Guild faction, 1 Influence with Bene Gesserit faction, and 1 Influence with Fremen faction. Card has no agent icons and agent box is empty. On reveal you gain 3 solari.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-choam-directorship.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 8
+        },
+        {
+          "group": "general",
+          "name": "Emperor bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Spacing Guild bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Bene Geserit bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Freman bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Acquire bonus",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Solari",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 227,
+      "name": "Crysknife",
+      "slug": "dune-imperium-crysknife",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Crysknife cost 3 persuasion, has Fremen faction tag. You can send an agent to Fremen or Spice Trade spaces. Gain 1 solari. On reveal you gain 1 sword and if you have Fremen Bond gain 1 Influence with Fremen faction.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-crysknife.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Solari",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Freman bump",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 228,
+      "name": "Chani",
+      "slug": "dune-imperium-chani",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Chani cost 5 persuasion, has Fremen faction tag. On acquire: gain 1 water. You can send an agent to Fremen, City, or Spice Trade spaces. On reveal you gain 2 persuasion and you may retreat any number of your troops.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-chani.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Acquire bonus",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 229,
+      "name": "Space Travel",
+      "slug": "dune-imperium-space-travel",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Space Travel cost 3 persuasion, has Spacing Guild faction tag. You can send an agent to Spacing Guild or Spice Trade spaces. Draw 1 card from your deck. On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-space-travel.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 230,
+      "name": "Duncan Idaho",
+      "slug": "dune-imperium-duncan-idaho",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Duncan Idaho cost 4 persuasion. You can send an agent to City spaces. You may pay 1 water to recruit 1 troop and draw 1 card from your deck. On reveal you gain 1 water and 3 swords.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-duncan-idaho.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 231,
+      "name": "Shifting Allegiances",
+      "slug": "dune-imperium-shifting-allegiances",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Shifting Allegiances cost 3 persuasion. You can send an agent to Landsraad or Spice Trade spaces. You may lose 1 Influence on any one of the four Factions and pay 2 spice to gain two Influence on any one of the four Factions (When gaining two Influence, you can\u2019t choose two different Factions) On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-shifting-allegiances.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Lose one Influence",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 232,
+      "name": "Kwisatz Haderach",
+      "slug": "dune-imperium-kwisatz-haderach",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Kwisatz Haderach cost 8 persuasion, has Bene Gesserit faction tag. You may play this card to take an Agent turn even if you have no Agents left in your supply, as it lets you send an Agent that is already on a board space. You may send an Agent back to the space that it was just on. If a board space can be used only once per game (High Council, Swordmaster), you can\u2019t use Kwisatz Haderach to send an Agent there more than once. You can\u2019t overcome The Voice and send an Agent to a board space where you can\u2019t send an Agent. If you move an agent away from a space with a Maker icon, and that space remains empty until Phase 4, bonus spice does accumulate there. On reveal card has no reveal effects.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-kwisatz-haderach.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 8
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 233,
+      "name": "Sietch Reverend Mother",
+      "slug": "dune-imperium-sietch-reverend-mother",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Sietch Reverend Mother cost 4 persuasion, has Bene Gesserit and Fremen faction tags. You can send an agent to Bene Gesserit or Fremen locations. You may trash one card from your hand, discard pile, or in play. On reveal if you have Fremen Bond: gain 3 persuasion and 1 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-sietch-reverend-mother.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Trash",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 234,
+      "name": "Firm Grip",
+      "slug": "dune-imperium-firm-grip",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Firm Grip cost 4 persuasion, has Emperor faction tag. You can send an agent to Emperor or Landsraad spaces. You may pay 2 solari to choose one: gain 1 Influence with Spacing Guild, gain 1 Influence with Bene Gesserit, or gain 1 Influence with Fremen. On reveal if you have Emperor Alliance you gain 4 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-form-grip.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Spacing Guild bump",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Bene Geserit bump",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Freman bump",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "source_id": 235,
+      "name": "Smuggler's Thopter",
+      "slug": "dune-imperium-smuggler-s-thopter",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Smuggler's Thopter cost 4 persuasion, has Spacing Guild faction tag. You can send an agent to Spice Trade spaces. If you have 2 Influence with Spacing Guild faction: draw 2 cards from your deck. On reveal you gain 1 persuasion and 1 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-smuggler-s-thopter.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 236,
+      "name": "Carryall",
+      "slug": "dune-imperium-carryall",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Carryall cost 5 persuasion. You can send an agent to Spice Trade spaces. Double the base (not bonus) spice you harvest with this Agent. On reveal you gain 1 persuasion and 2 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-carryall.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Spice",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 237,
+      "name": "Gun Thopter",
+      "slug": "dune-imperium-gun-thopter",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Gun Thopter cost 4 persuasion. You can send an agent to City or Spice Trade spaces. Each opponent loses one garrisoned troop. On reveal gain 3 swords and you may deploy a troop from your garrison to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-gun-thopter.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Troops",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 238,
+      "name": "Guild Ambassador",
+      "slug": "dune-imperium-guild-ambassador",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Guild Ambassador cost 4 persuasion, has Spacing Guild faction tag. You can send an agent to Landsraad spaces. Gain 1 Influence with Spacing Guild or gain 2 spice. On reveal if you have Spacing Guild Alliance you may pay 3 spice to gain 1 victory point.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-guild-ambassador.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Spacing Guild bump",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 239,
+      "name": "Test of Humanity",
+      "slug": "dune-imperium-test-of-humanity",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Test of Humanity cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Bene Gesserit, Landsraad, or City spaces. Each opponent chooses: Discard a card or Lose a deployed troop. On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-test-of-humanity.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 240,
+      "name": "Fremen Camp",
+      "slug": "dune-imperium-fremen-camp",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Fremen Camp cost 4 persuasion, has Fremen faction tag. You can send an agent to Spice Trade spaces. You may pay 2 spice to recruit 3 troops. On reveal you gain 2 persuasion and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-fremen-camp.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 241,
+      "name": "Opulence",
+      "slug": "dune-imperium-opulence",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Opulence cost 6 persuasion, has Emperor faction tag. You can send an agent to Emperor spaces. Gain 3 solari. On reveal you gain 1 persuasion and you may pay 6 solari to gain 1 victory point.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-opulence.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 6
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Solari",
+          "value": 3
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 242,
+      "name": "Lady Jessica",
+      "slug": "dune-imperium-lady-jessica",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Lady Jessica cost 7 persuasion, has Bene Gesserit faction tag. On acquire: Gain 1 Influence on any one of the four Factions. You can send an agent to Bene Gesserit, Landsraad, City, or Spice Trade spaces. Draw 2 cards from your deck. On reveal you gain 3 persuasion and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-lady-jessica.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 7
+        },
+        {
+          "group": "general",
+          "name": "Acquire bonus",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 243,
+      "name": "Stilgar",
+      "slug": "dune-imperium-stilgar",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Stilgar cost 5 persuasion, has Fremen faction tag. You can send an agent to Fremen, City, or Spice Trade spaces. Gain 1 water. On reveal you gain 2 persuasion and 3 swords.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-stilgar.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 244,
+      "name": "Piter De Vries",
+      "slug": "dune-imperium-piter-de-vries",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Piter De Vries cost 5 persuasion. You can send an agent to Landsraad or City spaces. Draw 1 Intrigue. On reveal you gain 3 persuasion and 1 sword.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-piter-de-vries.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "on_play",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Landsraad",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 3
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 245,
+      "name": "Gurney Halleck",
+      "slug": "dune-imperium-gurney-halleck",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Gurney Halleck cost 6 persuasion. You can send an agent to City spaces. Recruit 2 troops and draw 1 card from your deck. On reveal you gain 2 persuasion and you may pay 3 solari to recruit 2 troops. You may deploy these troops to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-gurney-halleck.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 6
+        },
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 246,
+      "name": "Thufir Hawat",
+      "slug": "dune-imperium-thufir-hawat",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Thufir Hawat cost 5 persuasion. You can send an agent to Emperor, Spacing Guild, Bene Gesserit, Fremen, City, or Spice Trade spaces. Draw 1 card from your deck. On reveal you gain 1 persuasion and draw 1 Intrigue.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-thufir-hawat.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Intrigue",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 247,
+      "name": "Other Memory",
+      "slug": "dune-imperium-other-memory",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Other Memory cost 4 persuasion, has Bene Gesserit faction tag. You can send an agent to City or Spice Trade spaces. Draw 1 card from your deck or Draw a Bene Gesserit card from your discard pile. On reveal you gain 2 persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-other-memory.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 4
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 248,
+      "name": "Liet Kynes",
+      "slug": "dune-imperium-liet-kynes",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Liet Kynes cost 5 persuasion, has Emperor and Fremen faction tags. On acquire: gain 1 Influence on Emperor faction. You can send an agent to Fremen or City spaces. On reveal you gain 2 persuasion for each Fremen card you have in play (including this one).",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-liet-kynes.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 5
+        },
+        {
+          "group": "general",
+          "name": "Acquire bonus",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Emperor bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 249,
+      "name": "Reverend Mother Mohiam",
+      "slug": "dune-imperium-reverend-mother-mohiam",
+      "type": "imperium",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Reverend Mother Mohiam cost 6 persuasion, has Emperor and Bene Gesserit faction tags. You can send an agent to Emperor or Bene Gesserit locations. If you have another Bene Gesserit card in play, each opponent discards two cards. On reveal you gain 2 persuasion and 2 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-reverend-mother-mohiam.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 6
+        },
+        {
+          "group": "general",
+          "name": "Faction: Emperor",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Faction: Bene Geserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Spice",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 250,
+      "name": "Power Play",
+      "slug": "dune-imperium-power-play",
+      "type": "imperium",
+      "base_count": 3,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Power Play cost 5 persuasion. You can send an agent to Emperor, Spacing Guild, Bene Gesserit, or Fremen locations. Gain two Influence instead of one. Trash this card. On reveal: card has no reveal effects.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-power-play.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Agent icon: Emperor",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spacing Guild",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Bene Gesserit",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 251,
+      "name": "Bribery",
+      "slug": "dune-imperium-bribery",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "You may pay 2 solari to gain 1 Influence with any Faction. You may play a Plot Intrigue card any time during one of your Agent or Reveal turns.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-intrigue-bribery.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Gain one Influence",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 252,
+      "name": "Refocus",
+      "slug": "dune-imperium-refocus",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Shuffle your discard\n\npile into your deck,\n\nen:\n\na\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-refocus.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 253,
+      "name": "Ambush",
+      "slug": "dune-imperium-ambush",
+      "type": "intrigue",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "COMBAT",
+      "image_path": "/images/dune-imperium-intrigue-ambush.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Swords",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "source_id": 254,
+      "name": "Allied Armada",
+      "slug": "dune-imperium-allied-armada",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u00a7 GNI t \u00a7 Fuerst tw.",
+      "image_path": "/images/dune-imperium-intrigue-allied-armada.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Swords",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "source_id": 255,
+      "name": "Favored Subject",
+      "slug": "dune-imperium-favored-subject",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "fr\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-favored-subject.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Emperor bump",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 256,
+      "name": "Demand Respect",
+      "slug": "dune-imperium-demand-respect",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u2014OR\u2014\n\n\u20182 \u00ae",
+      "image_path": "/images/dune-imperium-intrigue-demand-respect.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Gain one Influence",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 257,
+      "name": "Poison Snooper",
+      "slug": "dune-imperium-poison-snooper",
+      "type": "intrigue",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Look at the top\n\ncard of your deck.\n\nDraw or trash it.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-poison-snooper.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Trash",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 258,
+      "name": "Guild Authorization",
+      "slug": "dune-imperium-guild-authorization",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "PLOT",
+      "image_path": "/images/dune-imperium-intrigue-guild-authorization.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Spacing Guild bump",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 259,
+      "name": "Dispatch an Envoy",
+      "slug": "dune-imperium-dispatch-an-envoy",
+      "type": "intrigue",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "CoN Ww UD\n\nsaw~\n\n\\ aint A\n\nthis turn has the\n\nfollowing icons:\n\nAp) I\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-dispatch-an-envoy.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 260,
+      "name": "Infiltrate",
+      "slug": "dune-imperium-infiltrate",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Enemy Agents don\u2019t\n\nblock your next Agent\n\nat board spaces\n\nthis turn.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-infiltrate.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 261,
+      "name": "Know Their Ways",
+      "slug": "dune-imperium-know-their-ways",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u201cas\n\naD\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-know-their-ways.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Freman bump",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 262,
+      "name": "Master Tactician",
+      "slug": "dune-imperium-master-tactician",
+      "type": "intrigue",
+      "base_count": 3,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u2014OR\u2014\n\nRetreat up to three\n\nof your troops.",
+      "image_path": "/images/dune-imperium-intrigue-master-tactician.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Swords",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 263,
+      "name": "Plans Within Plans",
+      "slug": "dune-imperium-plans-within-plans",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Vy\n\n= = Se\n\n\u2014OR\u2014\n\n3 Influence (or more)\n\non four Faction tracks:\n\nGG",
+      "image_path": "/images/dune-imperium-intrigue-plans-within-plans.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 264,
+      "name": "Private Army",
+      "slug": "dune-imperium-private-army",
+      "type": "intrigue",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-intrigue-private-army.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Swords",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "source_id": 265,
+      "name": "Double Cross",
+      "slug": "dune-imperium-double-cross",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u00e9p\n\nso\n\nAn opponent of your\n\nchoice loses one troop\n\nin the Conflict and\n\nyou deploy one troop\n\nfrom your supply\n\nto the Conflict.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-double-cross.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 266,
+      "name": "Councilor's Dispensation",
+      "slug": "dune-imperium-councilor-s-dispensation",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "If you have a seat\n\non the High Council:\n\n2\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-councilor-s-dispensation.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 267,
+      "name": "Corner The Marker",
+      "slug": "dune-imperium-corner-the-marker",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "The Spice Must Flow\n\nG\n\nIf you have more\n\nThe Spice Must Flow\n\nthan each opponent",
+      "image_path": "/images/dune-imperium-intrigue-corner-the-marker.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 268,
+      "name": "Charisma",
+      "slug": "dune-imperium-charisma",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Gain 2 during your\n\nReveal turn this round.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-charisma.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 269,
+      "name": "Calculated Hire",
+      "slug": "dune-imperium-calculated-hire",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "T\n\nso\n\nTake the Mentat from\n\nits designated space\n\nin the Landsraad.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-calculated-hire.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 270,
+      "name": "CHOAM Shares",
+      "slug": "dune-imperium-choam-shares",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "(7)\n\n@\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-choam-shares.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 271,
+      "name": "Bypass Protocol",
+      "slug": "dune-imperium-bypass-protocol",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "CYS Oo UF IS 3S5.\n\n) -\n\n/ \\\n\nsf\n\nAcquire a card that\n\ncosts \u00a7 or less tothe\n\ntop of your deck.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-bypass-protocol.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 272,
+      "name": "Recruitment Mission",
+      "slug": "dune-imperium-recruitment-mission",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Gain 1 during your\n\nReveal turn this round\n\nYou May put cards\n\nyou acquire on top\n\nof your deck.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-recruitment-mission.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 273,
+      "name": "Reinforcements",
+      "slug": "dune-imperium-reinforcements",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u00ab92\n\nIf it\u2019s your Reveal turn,\n\nyou may deploy\n\nany of these troops\n\nto the Conflict.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-reinforcements.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 274,
+      "name": "Bindu Suspension",
+      "slug": "dune-imperium-bindu-suspension",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "ee BSECW ww euee\n\n_\n\nyour turn:\n\n_|\n\nYou may pass your turn\n\n(Instead of taking an\n\nAgent or Reveal turn.)\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-bindu-suspension.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 275,
+      "name": "Secret of the Sisterhood",
+      "slug": "dune-imperium-secret-of-the-sisterhood",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "PLOT",
+      "image_path": "/images/dune-imperium-intrigue-secret-of-the-sisterhood.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Bene Geserit bump",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 276,
+      "name": "Rapid Mobilization",
+      "slug": "dune-imperium-rapid-mobilization",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Deploy any number of\n\nyour garrisoned troops\n\nto the Conflict.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-rapid-mobilization.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 277,
+      "name": "Staged Incident",
+      "slug": "dune-imperium-staged-incident",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Lose three of your\n\ntroops in the Conflict\n\n\u00a5v\n\nC",
+      "image_path": "/images/dune-imperium-intrigue-staged-incident.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 278,
+      "name": "The Sleeper Must Awaken",
+      "slug": "dune-imperium-the-sleeper-must-awaken",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u2018a\n\n\u00a2\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-the-sleeper-must-awaken.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Victory Point",
+          "value": null
+        }
+      ]
+    },
+    {
+      "source_id": 279,
+      "name": "Tiebreaker",
+      "slug": "dune-imperium-tiebreaker",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u2014OR\u2014\n\nTe}",
+      "image_path": "/images/dune-imperium-intrigue-tiebreaker.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Swords",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 10
+        }
+      ]
+    },
+    {
+      "source_id": 280,
+      "name": "To The Victory...",
+      "slug": "dune-imperium-to-the-victory",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "When you win a Conflict:\n\n5",
+      "image_path": "/images/dune-imperium-intrigue-to-the-victory.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 281,
+      "name": "Water Peddlers Union",
+      "slug": "dune-imperium-water-peddlers-union",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u00e9\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-water-peddlers-union.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Water",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 282,
+      "name": "Windfall",
+      "slug": "dune-imperium-windfall",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "PLOT",
+      "image_path": "/images/dune-imperium-intrigue-windfall.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Solari",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 283,
+      "name": "Water Of Life",
+      "slug": "dune-imperium-water-of-life",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "rN \u20181\n\nnoc",
+      "image_path": "/images/dune-imperium-intrigue-water-of-life.webp",
+      "attributes": [
+        {
+          "group": "on_play",
+          "name": "Draw card",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 284,
+      "name": "Urgent Mission",
+      "slug": "dune-imperium-urgent-mission",
+      "type": "intrigue",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Recall one of\n\nyour Agents.\n\nPLOT",
+      "image_path": "/images/dune-imperium-intrigue-urgent-mission.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 285,
+      "name": "Baron Vladimir Harkonnen",
+      "slug": "dune-imperium-baron-vladimir-harkonnen",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "wt\n\nhe oe\n\nWA\n\n:.\n\n\u201cTy\n\nC\n\nMASTERSTROKE\n\n~\n\nSCHEME\n\n7~\n\nAt start of game, secretly choose 2\n\nFactions. When you deploy 4+ troops\n\nto the Conflict in a turn, reveal your\n\nQ >\n\nchoices and gain one Influence with each.",
+      "image_path": "/images/dune-imperium-leader-baron-vladimir-harkonnen.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 286,
+      "name": "Paul Atreides",
+      "slug": "dune-imperium-paul-atreides",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "{ \u2018\n\n/\n\nmpeg 2\n\nPRESCIENCE\n\nDISCIPLINE\n\nYou may look at the top card of\n\nyour deck at any time.",
+      "image_path": "/images/dune-imperium-leader-paul-atreides.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 287,
+      "name": "Countess Ariana Thorvald",
+      "slug": "dune-imperium-countess-ariana-thorvald",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "; a\n\nXd 4\n\n(od tals ad\n\nat\n\nak: io\n\nalee\n\ntae &\n\nad\n\n\"sy ee -\" e=\n\nCa ry\n\nAe -\n\nte.\n\nVe\n\n\\ \\\n\na a\n\nSok\n\nA old\n\n2a\n\nnw lll dy\n\n= a _\n\nae.\n\nan |\n\n<\n\n4\n\nC.\n\n\u201cSPICE ADDICT\n\nHIDDEN RESERVOIR\n\n7s\n\nWhenever you harvest spice,\n\ngain .\n\nless and draw a card\n\nrs\n\nSee",
+      "image_path": "/images/dune-imperium-leader-countess-ariana-thorvald.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 288,
+      "name": "Earl Memnon Thorvald",
+      "slug": "dune-imperium-earl-memnon-thorvald",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "TS\n\n\u2018aie\n\n5\n\n'\n\nwrk\n\n| sl\n\ne\n\n\\\n\nCONNECTIONS\n\nSPICE HOARD\n\nWhen you take a\n\nHigh Council seat",
+      "image_path": "/images/dune-imperium-leader-earl-memnon-thorvald.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 289,
+      "name": "Count Ilban Richese",
+      "slug": "dune-imperium-count-ilban-richese",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "ein\n\nGer r\n\na\n\n\u2018\\\n\npr 40d\n\nSS,\n\ny_\n\n&.\n\n, ae d\n\n7\n\n,\n\nOD\n\nan \\\n\nFAN\n\n\\\\\n\nRUTHLESS NEGOTIATOR\n\nMANUFACTURING\n\nWhenever you pay @ for\n\nthe cost of a board space\n\na\n\nOo\n\nSO",
+      "image_path": "/images/dune-imperium-leader-count-ilban-richese.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 290,
+      "name": "Helena Richese",
+      "slug": "dune-imperium-helena-richese",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "Ny\n\nYet De\n\nNY\n\n4\n\nx\n\nVW\n\nA\n\nWy\n\nU7\n\nC.\n\nEYES EVERYWHERE\n\nMANIPULATE\n\n&\n\nRemove and replace a card in the\n\nEnemy Agents don\u2019t block your\n\nImperium Row. During your Reveal\n\nAgents at\n\nor\n\nboard spaces.\n\nturn this round, you may acquire\n\nthe removed card for \u20181 less.\n\ndf",
+      "image_path": "/images/dune-imperium-leader-helena-richese.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 291,
+      "name": "Glossu \"The Beast\" Rabban",
+      "slug": "dune-imperium-glossu-the-beast-rabban",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "a\n\n#, ~\n\nbat\n\nwroore\n\nere\n\ndanke\n\ndes\n\nNEE\n\nC\n\nARRAKIS FIEFDOM\n\n& BRUTALITY\n\n\u2014\n\n- op ee\n\nYou start the game with |\n\n\u2122\u201c\n\n~\n\n\u2122\n\nif you have\n\nadditional resources:\n\nat least one Faction Alliance",
+      "image_path": "/images/dune-imperium-leader-glossu-the-beast-rabban.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 292,
+      "name": "Duke Leto Atreides",
+      "slug": "dune-imperium-duke-leto-atreides",
+      "type": "leader",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "\u2018\n\nLANDSRAAD POPULARITY\n\n_~\n\nPRUDENT DIPLOMACY\n\nX\n\n1 \u00bb Gain one Influence with\n\nSending an Agent toa\n\nboard\n\nspace costs you \u20ac) less.\n\na Faction where an opponent\n\nhas more Influence than you",
+      "image_path": "/images/dune-imperium-leader-dune-leto-atreides.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 423,
+      "name": "Skirmish IIII",
+      "slug": "dune-imperium-skirmish-iiii",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Skirmish rewards (Conflict I) 1st place: 1 Victory Point 2nd place: draw 1 Intrigue and gain 2 solari 3rd place: gain 2 solari",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-skirmish-iiii.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 424,
+      "name": "Skirmish III",
+      "slug": "dune-imperium-skirmish-iii",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Skirmish rewards (Conflict I) 1st place: 1 Victory Point 2nd place: gain 1 water 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-skirmish-iii.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 425,
+      "name": "Skirmish II",
+      "slug": "dune-imperium-skirmish-ii",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Skirmish rewards (Conflict I) 1st place: gain 1 Influence with any Faction and gain 1 spice 2nd place: gain 2 spice 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-skirmish-ii.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 426,
+      "name": "Skirmish I",
+      "slug": "dune-imperium-skirmish-i",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Skirmish rewards (Conflict I) 1st place: gain 1 Influence with any Faction and gain 2 solari 2nd place: gain 3 solari 3rd place: gain 2 solari",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-skirmish-i.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 427,
+      "name": "Desert Power",
+      "slug": "dune-imperium-desert-power",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Desert Power rewards (Conflict II) 1st place: 1 Victory Point and gain 1 water 2nd place: gain 1 water and gain 1 spice 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-desert-power.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 428,
+      "name": "Raid Stockpiles",
+      "slug": "dune-imperium-raid-stockpiles",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Raid Stockpiles rewards (Conflict I) 1st place: draw 1 Intrigue and gain 3 spice 2nd place: gain 2 spice 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-raid-stockpiles.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 429,
+      "name": "Cloak And Dagger",
+      "slug": "dune-imperium-cloak-and-dagger",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Cloak and Dagger rewards (Conflict II) 1st place: gain 1 Influence with any Faction and draw 2 Intrigue 2nd place: draw 1 Intrigue and gain 1 spice 3rd place: draw 1 Intrigue or gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-cloak-and-dagger.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 430,
+      "name": "Machinations",
+      "slug": "dune-imperium-machinations",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Machinations rewards (Conflict II) 1st place: choose two : gain 1 Influence with Emperor, gain 1 Influence with Spacing Guild, gain 1 Influence with Bene Gesserit, or gain 1 Influence with Fremen 2nd place: gain 1 water and gain 2 solari 3rd place: gain 1 water",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-machinations.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Emperor bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Spacing Guild bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Bene Geserit bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Freman bump",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 431,
+      "name": "Sort Through The Chaos",
+      "slug": "dune-imperium-sort-through-the-chaos",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Sort Through the Chaos rewards (Conflict II) 1st take the Mentat at the start of the next round, draw 1 Intrigue and gain 2 solari 2nd place: draw 1 Intrigue and gain 2 solari 3rd place: gain 2 solari",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-sort-through-the-chaos.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 432,
+      "name": "Terrible Purpose",
+      "slug": "dune-imperium-terrible-purpose",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Terrible Purpose rewards (Conflict II) 1st place: 1 Victory Point and trash one card from your hand, discard pile, or in play 2nd place: gain 1 water and gain 1 spice 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-terrible-purpose.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Trash",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 433,
+      "name": "Guild Bank Raid",
+      "slug": "dune-imperium-guild-bank-raid",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Guild Bank Raid rewards (Conflict II) 1st place: gain 6 solari 2nd place: gain 4 solari 3rd place: gain 2 solari",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-guild-bank-raid.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "source_id": 434,
+      "name": "Siege Of Arrakeen",
+      "slug": "dune-imperium-siege-of-arrakeen",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Siege of Arrakeen rewards (Conflict II) 1st place: 1 Victory Point and place you Control marker on the flag below Arrakeen 2nd place: gain 4 solari 3rd place: gain 2 solari",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-siege-of-arrakeen.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "source_id": 435,
+      "name": "Siege Of Carthag",
+      "slug": "dune-imperium-siege-of-carthag",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Siege of Carthag rewards (Conflict II) 1st place: 1 Victory Point and place your Control marker on the flag below Carthag 2nd place: draw 1 Intrigue and gain 1 spice 3rd place: gain 1 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-siege-of-carthag.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 436,
+      "name": "Secure Imperial Basin",
+      "slug": "dune-imperium-secure-imperial-basin",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Secure Imperial Basin rewards (Conflict II) 1st place: 1 Victory Point and place your Control marker on the flag below Imperial Basin 2nd place: gain 2 water 3rd place: gain 1 water",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-secure-imperial-basin.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Water",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "source_id": 437,
+      "name": "Battle For Imperial Basin",
+      "slug": "dune-imperium-battle-for-imperial-basin",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Battle for Imperial Basin rewards (Conflict III) 1st place: 2 Victory Points and place your Control marker on the flag below Imperial Basin 2nd place: gain 5 solari 3rd place: gain 3 solari When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-battle-for-imperial-basin.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "source_id": 438,
+      "name": "Grand Vision",
+      "slug": "dune-imperium-grand-vision",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Grand Vision rewards (Conflict II) 1st place: gain 2 Influence with any one Faction and draw 1 Intrigue 2nd place: draw 1 Intrigue and gain 3 spice 3rd place: gain 3 spice",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-grand-vision.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Gain one Influence",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 3
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 439,
+      "name": "Battle For Carthag",
+      "slug": "dune-imperium-battle-for-carthag",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Battle for Carthag rewards (Conflict III) 1st place: 2 Victory Points and place your Control marker on the flag below Carthag 2nd place: draw 1 Intrigue and gain 3 spice 3rd place: gain 3 spice When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-battle-for-carthag.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 440,
+      "name": "Battle For Arrakeen",
+      "slug": "dune-imperium-battle-for-arrakeen",
+      "type": "conflict",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Battle for Arrakeen rewards (Conflict II) 1st place: 2 Victory Points and place your Control marker on the flag below Arrakeen 2nd place: choose two : draw 1 Intrigue, gain 2 spice, or gain 3 solari 3rd place: draw 1 Intrigue and gain 2 solari When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-conflict-battle-for-arrakeen.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Victory Point",
+          "value": null
+        },
+        {
+          "group": "general",
+          "name": "Intrigue",
+          "value": 1
+        },
+        {
+          "group": "general",
+          "name": "Spice",
+          "value": 2
+        },
+        {
+          "group": "general",
+          "name": "Solari",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "source_id": 445,
+      "name": "Worm Riders",
+      "slug": "dune-imperium-worm-riders",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Worm Riders cost 6 persuasion, has Fremen faction tag. You can send an Agent to City or Spice Trade spaces. Gain 2 spice. On reveal if you have 2 Influence with Fremen gain 4 swords and if you have Fremen Alliance gain 2 additional swords",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-worm-riders.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 6
+        },
+        {
+          "group": "general",
+          "name": "Faction: Fremen",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: Spice Trade",
+          "value": null
+        },
+        {
+          "group": "on_play",
+          "name": "Spice",
+          "value": 2
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 6
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "source_id": 446,
+      "name": "Arrakis Recruiter",
+      "slug": "dune-imperium-arrakis-recruiter",
+      "type": "imperium",
+      "base_count": 2,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Arrakis Recruiter cost 2 persuasion. You can send an Agent to City spaces. Recruit 1 troop. On reveal gain 1 persuasion and 1 sword",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-imperium-arrakis-recruiter.webp",
+      "attributes": [
+        {
+          "group": "general",
+          "name": "Persuasion cost",
+          "value": 2
+        },
+        {
+          "group": "on_play",
+          "name": "Troops",
+          "value": 1
+        },
+        {
+          "group": "on_play",
+          "name": "Agent icon: City",
+          "value": null
+        },
+        {
+          "group": "on_reveal",
+          "name": "Persuasion on reveal",
+          "value": 1
+        },
+        {
+          "group": "on_reveal",
+          "name": "Swords",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "source_id": 527,
+      "name": "Dune, The Desert Planet",
+      "slug": "dune-imperium-dune-the-desert-planet",
+      "type": "other",
+      "base_count": 8,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "bal\n\nie teen el\n\n{\n\nrs\n\n7\u201d\n\nan\n\n-\n\n*,\n\na4\n\nYs\n\n@\n\nite\n\n4a\n\n<2,",
+      "image_path": "/images/dune-imperium-other-dune-the-desert-planet.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 528,
+      "name": "Dagger",
+      "slug": "dune-imperium-dagger",
+      "type": "other",
+      "base_count": 8,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-other-dagger.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 529,
+      "name": "Reconnaissance",
+      "slug": "dune-imperium-reconnaissance",
+      "type": "other",
+      "base_count": 4,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "- fe\n\nVas\n\nws. t\n\n4 7 I\n\n~ a,\n\neae\n\npe \u2014\n\nay ~\u2014 t ->\n\nA\n\n_ wo\n\n: aM\n\ni>\n\nn, Nec\n\nae\n\na\n\nD",
+      "image_path": "/images/dune-imperium-other-reconnaissance.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 530,
+      "name": "Convincing Argument",
+      "slug": "dune-imperium-convincing-argument",
+      "type": "other",
+      "base_count": 8,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "*Seyeens SS\n\nwi\n\nat Et\n\ni\n\n= &.\n\n~\n\nct a he\n\n2",
+      "image_path": "/images/dune-imperium-other-convincing-argument.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 531,
+      "name": "Signet Ring",
+      "slug": "dune-imperium-signet-ring",
+      "type": "other",
+      "base_count": 4,
+      "display_type": "imperium",
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "<",
+      "image_path": "/images/dune-imperium-other-signet-ring.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 532,
+      "name": "Seek Allies",
+      "slug": "dune-imperium-seek-allies",
+      "type": "other",
+      "base_count": 4,
+      "display_type": "imperium",
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "i ve\n\nr)\n\nae\n\nLU",
+      "image_path": "/images/dune-imperium-other-seek-allies.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 533,
+      "name": "Diplomacy",
+      "slug": "dune-imperium-diplomacy",
+      "type": "other",
+      "base_count": 4,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "0)\n\nJ\n\nPoh\n\n\u2018\n\nae\n\n@>\n\n[\n\nrf",
+      "image_path": "/images/dune-imperium-other-diplomacy.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 534,
+      "name": "Foldspace",
+      "slug": "dune-imperium-foldspace",
+      "type": "other",
+      "base_count": 6,
+      "display_type": "imperium",
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "a,\n\nae\n\n\u00ab>\n\new,\n\n\u2122\n\nme\n\n| |\n\na\n\nty h\n\nns",
+      "image_path": "/images/dune-imperium-other-foldspace.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 535,
+      "name": "Arrakis Liaison",
+      "slug": "dune-imperium-arrakis-liaison",
+      "type": "other",
+      "base_count": 8,
+      "display_type": "imperium",
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "{+\n\n<&",
+      "image_path": "/images/dune-imperium-other-arrakis-liaison.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 536,
+      "name": "The Spice Must Flow",
+      "slug": "dune-imperium-the-spice-must-flow",
+      "type": "other",
+      "base_count": 10,
+      "display_type": "imperium",
+      "expansion_name": "Dune: Imperium",
+      "description_text": "",
+      "ocr_text": "oe\n\n- &~",
+      "image_path": "/images/dune-imperium-other-the-spice-must-flow.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 586,
+      "name": "Arrakeen",
+      "slug": "dune-imperium-arrakeen",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: City Combat space Recruit a troop and draw a card. Arrakeen\u2019s controller gains 1 Solari.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-arrakeen.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 587,
+      "name": "Carthag",
+      "slug": "dune-imperium-carthag",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: City Combat space Recruit a troop and draw an Intrigue card. Carthag\u2019s controller gains 1 Solari.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-carthag.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 588,
+      "name": "Conspire",
+      "slug": "dune-imperium-conspire",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Emperor Cost: 4 spice Gain one Influence with the Emperor. Gain 5 Solari, recruit two troops, and draw an Intrigue card.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-conspire.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 589,
+      "name": "Foldspace",
+      "slug": "dune-imperium-foldspace",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spacing Guild Gain one Influence with the Spacing Guild. Acquire a Foldspace card from the Reserve.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-foldspace.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 590,
+      "name": "The Great Flat",
+      "slug": "dune-imperium-the-great-flat",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spice Trade Combat space Cost: 2 water Gain 3 spice, plus any bonus spice accumulated here on the Maker icon.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-the-great-flat.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 591,
+      "name": "Hall of Oratory",
+      "slug": "dune-imperium-hall-of-oratory",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Landsraad Recruit a troop. During your Reveal turn, gain 1 Persuasion if you have an Agent here.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-hall-of-oratory.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 592,
+      "name": "Hardy Warriors",
+      "slug": "dune-imperium-hardy-warriors",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Fremen Combat space Cost: 1 water Gain one Influence with the Fremen. Recruit two troops.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-hardy-warriors.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 593,
+      "name": "Heighliner",
+      "slug": "dune-imperium-heighliner",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spacing Guild Combat space Cost: 6 spice Gain one Influence with the Spacing Guild. Recruit five troops and gain 2 water.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-heighliner.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 594,
+      "name": "Rally Troops",
+      "slug": "dune-imperium-rally-troops",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Landsraad Cost: 4 Solari Recruit four troops.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-rally-troops.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 595,
+      "name": "Imperial Basin",
+      "slug": "dune-imperium-imperial-basin",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spice Trade Combat space Gain 1 spice, plus any bonus spice accumulated here on the Maker icon. Imperial Basin\u2019s controller gains 1 spice.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-imperial-basin.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 596,
+      "name": "High Council",
+      "slug": "dune-imperium-high-council",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Landsraad Cost: 5 Solari You may send an Agent here only once per game. Place your Councilor token on an unoccupied Council seat (to the right of the space). For the rest of the game, during each of your Reveal turns, gain 2 Persuasion.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-high-council.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 597,
+      "name": "Mentat",
+      "slug": "dune-imperium-mentat",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Landsraad Cost: 2 Solari Draw a card. If the Mentat is here, take it and place it on your Leader; this round, you may use it as one of your Agents to take an Agent turn. During Phase 5: Recall, return it here.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-mentat.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 598,
+      "name": "Research Station",
+      "slug": "dune-imperium-research-station",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: City Combat space Cost: 2 water Draw three cards.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-research-station.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 599,
+      "name": "Secrets",
+      "slug": "dune-imperium-secrets",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Bene Gesserit Gain one Influence with the Bene Gesserit. Draw an Intrigue card. Each opponent who has four or more Intrigue cards must give you one of them ( selected at random ).",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-secrets.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 600,
+      "name": "Secure Contract",
+      "slug": "dune-imperium-secure-contract",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spice Trade Gain 3 Solari.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-secure-contract.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 601,
+      "name": "Selective Breeding",
+      "slug": "dune-imperium-selective-breeding",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Bene Gesserit Cost: 2 spice Gain one Influence with the Bene Gesserit. Trash one card to draw two cards.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-selective-breeding.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 602,
+      "name": "Sell Melange",
+      "slug": "dune-imperium-sell-melange",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spice Trade Cost: 2 to 5 spice. Gain the amount of Solari shown based on the cost you paid. You can\u2019t make multiple exchanges on a single turn.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-sell-melange.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 603,
+      "name": "Sietch Tabr",
+      "slug": "dune-imperium-sietch-tabr",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: City Combat space Requirement : You must have 2 or more Influence with the Fremen. Recruit a troop and gain 1 water.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-sietch-tabr.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 604,
+      "name": "Stillsuits",
+      "slug": "dune-imperium-stillsuits",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Fremen Combat space Gain one Influence with the Fremen. Gain 1 water.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-stillsuits.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 605,
+      "name": "Swordmaster",
+      "slug": "dune-imperium-swordmaster",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Landsraad Cost: 8 Solari You may send an Agent here only once per game. Gain your Swordmaster (your third Agent that was placed next to the board during setup). Place it on your Leader. For the rest of the game (including this round) you have three Agents.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-swordmaster.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 606,
+      "name": "Wealth",
+      "slug": "dune-imperium-wealth",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Emperor Gain one Influence with the Emperor. Gain 2 Solari.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-wealth.webp",
+      "attributes": []
+    },
+    {
+      "source_id": 607,
+      "name": "Hagga Basin",
+      "slug": "dune-imperium-hagga-basin",
+      "type": "location",
+      "base_count": 1,
+      "display_type": null,
+      "expansion_name": "Dune: Imperium",
+      "description_text": "Agent icon: Spice Trade Combat space Cost: 1 water Gain 2 spice, plus any bonus spice accumulated here on the Maker icon.",
+      "ocr_text": "",
+      "image_path": "/images/dune-imperium-location-hagga-basin.webp",
+      "attributes": []
+    }
+  ]
+}
