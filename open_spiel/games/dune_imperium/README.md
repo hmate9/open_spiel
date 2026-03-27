@@ -12,10 +12,33 @@ What is included:
 - A compact sampled-stochastic state machine covering setup, round start,
   agent turns, reveal turns, buying cards, conflict resolution, recall, and
   endgame scoring.
-- Partial intrigue support covering discard/reshuffle, several plot cards,
-  several combat cards, endgame intrigue scoring, and compact heuristic
-  resolution for `Dispatch an Envoy`, `Bypass Protocol`, `CHOAM Shares`,
-  `Urgent Mission`, and `Bindu Suspension`.
+- Exact conflict tie-resolution for base-game 3-player and 4-player rewards,
+  including third-place tie rewards and post-conflict `when you win a
+  Conflict` intrigue timing.
+- Corrected base-game leader/location rules for Duke Leto Atreides, Helena
+  Richese, Count Ilban Richese, Countess Ariana Thorvald, Baron Vladimir
+  Harkonnen, and the Mentat / High Council / Swordmaster spaces.
+- Much broader base-game intrigue coverage, including exact costs for
+  `Bypass Protocol`, `CHOAM Shares`, `Calculated Hire`, `Double Cross`,
+  `Reinforcements`, `The Sleeper Must Awaken`, `Water Of Life`,
+  `Allied Armada`, and `Private Army`, plus endgame scoring for
+  `Corner the Market`, `Plans Within Plans`, and `Tiebreaker`.
+- Corrected printed semantics for several high-impact Imperium / reserve
+  cards including `Seek Allies`, `Foldspace`, `Imperial Spy`, `Carryall`,
+  `Power Play`, `Firm Grip`, `Guild Ambassador`, `Fremen Camp`,
+  `Smuggler's Thopter`, `Worm Riders`, `Opulence`, `Gurney Halleck`,
+  `Reverend Mother Mohiam`, `Sietch Reverend Mother`, and
+  `Bene Gesserit Sister`.
+- Explicit pending decisions for all remaining modal and prompted base-game
+  player choices, including `Kwisatz Haderach`, `Test of Humanity`,
+  `Reverend Mother Mohiam`, Helena Richese row manipulation,
+  `Bypass Protocol`, `Guild Ambassador`, `Firm Grip`, `Other Memory`,
+  `Shifting Allegiances`, `Demand Respect`, and `Battle for Arrakeen`.
+- Exact base-game 3-player and 4-player simulator coverage for the physical
+  game loop, including setup, hidden information, combat intrigue timing,
+  reveal-time modal effects, conflict rewards, endgame intrigue scoring, and
+  official tiebreakers.
+- Reproducible serialization and observation support for large-scale self-play.
 - A generator that downloads the base-game card inventory from
   `https://dunecardshub.com`.
 - OCR extraction for image-only base-game cards whose API payloads do not
@@ -26,15 +49,15 @@ What is included:
   40-card Intrigue deck, the Conflict tiers, the reserve stacks, the
   per-player starting deck template, and the recommended beginner leaders.
 - Validation tests for the manifest, setup helper, and the playable game
-  skeleton.
+  module.
 
-What is not included yet:
+Out of scope:
 
 - House Hagal automation data or gameplay.
 - Full solo / 2-player rules.
-- Fully normalized semantics for every printed intrigue, leader, and special
-  card timing interaction. The current engine is playable but still an alpha
-  approximation for unsupported intrigue cards and some leader/card edge cases.
+
+Within the supported scope of the 3-4 player base game, the simulator is
+implemented as a rules-complete OpenSpiel module.
 
 ## Quick start
 

@@ -46,6 +46,41 @@ enum class Phase {
   kTerminal = 4,
 };
 
+enum class PendingDecisionType {
+  kNone = 0,
+  kHelenaManipulateRow = 1,
+  kOtherMemory = 2,
+  kBypassProtocol = 3,
+  kGuildAmbassador = 4,
+  kFirmGrip = 5,
+  kShiftingAllegiancesSource = 6,
+  kShiftingAllegiancesTarget = 7,
+  kDemandRespect = 8,
+  kTestOfHumanity = 9,
+  kTheVoiceSpace = 10,
+  kRecallOwnAgentSpace = 11,
+  kSellMelangeAmount = 12,
+  kCombatDeploy = 13,
+  kChooseFactionInfluence = 14,
+  kChooseTrashCard = 15,
+  kChooseDiscardCard = 16,
+  kKwisatzSourceSpace = 17,
+  kTestOfHumanityDiscardCard = 18,
+  kModalChoice = 19,
+  kCountChoice = 20,
+  kRewardChoice = 21,
+  kBaronFaction = 22,
+};
+
+enum class PendingContinuation {
+  kNone = 0,
+  kFinishAgentAction = 1,
+  kFinishConflict = 2,
+  kFinishAgentActionWithCombatDeploy = 3,
+  kContinueRevealResolution = 4,
+  kContinueQueuedDecisions = 5,
+};
+
 enum class Faction {
   kEmperor = 0,
   kSpacingGuild = 1,
@@ -81,6 +116,7 @@ struct DunePlayerState {
   int next_agent_blocked_space = -1;
   int agents_total = 2;
   int agents_used = 0;
+  int troops_deployed_this_turn = 0;
   bool acquire_to_topdeck_this_reveal = false;
   bool dispatch_envoy_active = false;
   bool high_council = false;
@@ -130,24 +166,33 @@ class DuneImperiumState : public State {
   int current_player_ = 0;
   int combat_priority_player_ = 0;
   int consecutive_combat_passes_ = 0;
+  PendingDecisionType pending_decision_ = PendingDecisionType::kNone;
+  PendingContinuation pending_continuation_ = PendingContinuation::kNone;
+  int continuation_arg_ = 0;
+  int pending_arg0_ = 0;
+  int pending_arg1_ = 0;
+  int reveal_resolution_index_ = -1;
   int current_conflict_ = -1;
   int current_conflict_control_space_ = -1;
+  int most_recent_reveal_player_ = -1;
   int high_council_seats_taken_ = 0;
   std::array<int, kImperiumRowSize> imperium_row_{};
   std::array<int, kNumFactions> alliance_owner_{};
   std::array<int, kNumControlSpaces> control_owner_{};
   std::array<int, 3> maker_bonus_spice_{};
-  std::array<int, kNumBoardSpaces> space_occupant_{};
+  std::array<std::array<int, kMaxPlayers>, kNumBoardSpaces> space_agent_counts_{};
   std::vector<int> imperium_deck_;
   std::vector<int> intrigue_deck_;
   std::vector<int> intrigue_discard_;
   std::vector<int> conflict_deck_;
+  std::vector<std::array<int, 5>> queued_decisions_;
   std::vector<DunePlayerState> players_;
 
   void ApplySetupChance();
   void StartRound();
   void AdvanceAfterDecision();
   void BeginRevealTurn(int player);
+  void ContinueRevealResolution(int player);
   void EndRevealTurn(int player);
   void EnterCombatPhase();
   void ResolveConflict();
