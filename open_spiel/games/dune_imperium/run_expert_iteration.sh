@@ -27,11 +27,18 @@ set -euo pipefail
 #   SELFPLAY_DEVICE=auto
 #   TRAIN_DEVICE=auto
 #   SELFPLAY_PROGRESS_SECONDS=30
+#   CENTRAL_PROGRESS_SECONDS=30
 #   EVAL_GAMES_PER_ROTATION=0
 #   MAX_NEW_ROUNDS=0
 
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
+}
+
+round_log() {
+  local log_path="$1"
+  shift
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "${log_path}"
 }
 
 detect_build_jobs() {
@@ -68,6 +75,57 @@ find_last_completed_round() {
   printf '%d\n' "${last}"
 }
 
+summarize_selfplay_progress() {
+  local requested_games="$1"
+  shift
+  python3 - "${requested_games}" "$@" <<'PY'
+import json
+import pathlib
+import signal
+import sys
+
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+
+requested_games = int(sys.argv[1])
+progress_files = sys.argv[2:]
+completed = 0
+assigned = 0
+active = len(progress_files)
+
+for file_name in progress_files:
+  path = pathlib.Path(file_name)
+  if not path.exists():
+    continue
+  data = json.loads(path.read_text())
+  completed += int(data.get("completed_games", 0))
+  assigned += int(data.get("assigned_games", 0))
+  if data.get("finished", False):
+    active -= 1
+
+target = assigned if assigned > 0 else requested_games
+print(f"{completed} {target} {active}")
+PY
+}
+
+monitor_selfplay_progress() {
+  local round_label="$1"
+  local log_path="$2"
+  local requested_games="$3"
+  shift 3
+  local -a progress_files=("$@")
+  local completed target active
+
+  while true; do
+    read -r completed target active <<< "$(
+      summarize_selfplay_progress "${requested_games}" "${progress_files[@]}"
+    )"
+    round_log \
+      "${log_path}" \
+      "${round_label} self-play progress: completed_games=${completed}/${target} active_workers=${active}"
+    sleep "${CENTRAL_PROGRESS_SECONDS}"
+  done
+}
+
 configure_release_build() {
   log "Configuring Release build in ${BUILD_DIR}"
   BUILD_TYPE=Release cmake -S open_spiel -B "${BUILD_DIR}" -DBUILD_TYPE=Release
@@ -89,10 +147,16 @@ run_selfplay_workers() {
   local -a extra_args=("$@")
   local base_games extra_games next_game_offset
   local worker_index worker_games worker_seed worker_tag
-  local worker_output_dir worker_log
+  local worker_output_dir worker_log worker_progress_path
   local -a worker_pids=()
+  local -a worker_progress_files=()
   local worker_count="${SELFPLAY_WORKERS}"
+  local monitor_pid=""
   local status=0
+  local main_log="${round_dir}/selfplay.log"
+  local round_label
+
+  round_label="$(basename "${round_dir}")"
 
   if (( worker_count < 1 )); then
     log "SELFPLAY_WORKERS must be at least 1, got ${worker_count}"
@@ -102,7 +166,7 @@ run_selfplay_workers() {
   base_games=$((SELFPLAY_NUM_GAMES / worker_count))
   extra_games=$((SELFPLAY_NUM_GAMES % worker_count))
   next_game_offset=0
-  : > "${round_dir}/selfplay.log"
+  : > "${main_log}"
 
   for ((worker_index = 0; worker_index < worker_count; ++worker_index)); do
     worker_games="${base_games}"
@@ -117,15 +181,11 @@ run_selfplay_workers() {
     worker_seed=$((round_seed + worker_index * 100003))
     worker_output_dir="${round_dir}/data/worker_${worker_tag}"
     worker_log="${round_dir}/selfplay_worker_${worker_tag}.log"
+    worker_progress_path="${round_dir}/selfplay_worker_${worker_tag}.progress.json"
 
-    log "Launching self-play worker ${worker_tag}: games=${worker_games} seed=${worker_seed} device=${SELFPLAY_DEVICE}"
-    printf '[%s] worker=%s games=%d seed=%d game_id_offset=%d output_dir=%s\n' \
-      "$(date '+%Y-%m-%d %H:%M:%S')" \
-      "${worker_tag}" \
-      "${worker_games}" \
-      "${worker_seed}" \
-      "${next_game_offset}" \
-      "${worker_output_dir}" >> "${round_dir}/selfplay.log"
+    round_log \
+      "${main_log}" \
+      "Launching self-play worker ${worker_tag}: games=${worker_games} seed=${worker_seed} device=${SELFPLAY_DEVICE}"
 
     (
       set -o pipefail
@@ -137,18 +197,40 @@ run_selfplay_workers() {
           --games_per_shard="${GAMES_PER_SHARD}" \
           --max_world_samples="${MAX_WORLD_SAMPLES}" \
           --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
+          --progress_path="${worker_progress_path}" \
           --seed="${worker_seed}" \
-          "${extra_args[@]}" 2>&1 | tee -a "${round_dir}/selfplay.log" "${worker_log}"
+          "${extra_args[@]}" >> "${worker_log}" 2>&1
     ) &
     worker_pids+=("$!")
+    worker_progress_files+=("${worker_progress_path}")
     next_game_offset=$((next_game_offset + worker_games))
   done
+
+  if (( CENTRAL_PROGRESS_SECONDS > 0 )) && ((${#worker_progress_files[@]} > 0)); then
+    monitor_selfplay_progress \
+      "${round_label}" \
+      "${main_log}" \
+      "${SELFPLAY_NUM_GAMES}" \
+      "${worker_progress_files[@]}" &
+    monitor_pid="$!"
+  fi
 
   for pid in "${worker_pids[@]}"; do
     if ! wait "${pid}"; then
       status=1
     fi
   done
+
+  if [[ -n "${monitor_pid}" ]]; then
+    kill "${monitor_pid}" 2>/dev/null || true
+    wait "${monitor_pid}" 2>/dev/null || true
+    read -r completed target active <<< "$(
+      summarize_selfplay_progress "${SELFPLAY_NUM_GAMES}" "${worker_progress_files[@]}"
+    )"
+    round_log \
+      "${main_log}" \
+      "${round_label} self-play progress: completed_games=${completed}/${target} active_workers=${active}"
+  fi
 
   if (( status != 0 )); then
     log "One or more self-play workers failed"
@@ -252,6 +334,7 @@ BUILD_JOBS="${BUILD_JOBS:-$(detect_build_jobs)}"
 BUILD_JOBS="${BUILD_JOBS:-4}"
 RUN_TEST_BIN="${RUN_TEST_BIN:-1}"
 SELFPLAY_PROGRESS_SECONDS="${SELFPLAY_PROGRESS_SECONDS:-30}"
+CENTRAL_PROGRESS_SECONDS="${CENTRAL_PROGRESS_SECONDS:-${SELFPLAY_PROGRESS_SECONDS}}"
 EVAL_GAMES_PER_ROTATION="${EVAL_GAMES_PER_ROTATION:-0}"
 EVAL_ISMCTS_SIMULATIONS="${EVAL_ISMCTS_SIMULATIONS:-512}"
 EVAL_GUIDED_SIMULATIONS="${EVAL_GUIDED_SIMULATIONS:-${GUIDED_MAX_SIMULATIONS}}"

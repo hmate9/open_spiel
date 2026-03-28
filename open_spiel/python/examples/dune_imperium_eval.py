@@ -147,7 +147,8 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
 
 
 def play_game(game: pyspiel.Game, bot_specs: list[str],
-              bot_factories, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+              bot_factories, rng: np.random.Generator
+              ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int]:
   state = game.new_initial_state()
   bots = [
       bot_factories[spec](player_id, FLAGS.seed + player_id)
@@ -156,6 +157,8 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
   for bot in bots:
     bot.restart_at(state)
 
+  # Count player decisions separately from the game round. Chance nodes are
+  # excluded because they do not correspond to a bot/player taking a turn.
   decision_count = 0
   while not state.is_terminal():
     if state.is_chance_node():
@@ -177,7 +180,10 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
   returns = np.asarray(state.returns(), dtype=np.float32)
   ranks = dune_lib.average_tied_rank_desc(returns)
   first_place = dune_lib.first_place_share(returns)
-  return returns, ranks, first_place, decision_count
+  # The engine exposes the current Dune round through serialized state. At a
+  # terminal state this is the final combat-card round reached by the game.
+  round_count = int(json.loads(state.serialize())["round"])
+  return returns, ranks, first_place, decision_count, round_count
 
 
 def main(argv: list[str]) -> None:
@@ -196,17 +202,19 @@ def main(argv: list[str]) -> None:
   start_time = time.perf_counter()
   total_games = 0
   total_decisions = 0
+  round_counts = []
   per_bot_stats = {}
 
   for rotation in range(len(lineup)):
     rotated = lineup[rotation:] + lineup[:rotation]
     logging.info("Rotation %d lineup=%s", rotation, rotated)
     for _ in range(FLAGS.games_per_rotation):
-      returns, ranks, first_place, decision_count = play_game(
+      returns, ranks, first_place, decision_count, round_count = play_game(
           game, rotated, bot_factories, rng
       )
       total_games += 1
       total_decisions += decision_count
+      round_counts.append(round_count)
       for seat, spec in enumerate(rotated):
         label = bot_label(spec)
         stats = per_bot_stats.setdefault(
@@ -224,11 +232,19 @@ def main(argv: list[str]) -> None:
         stats["first_place_share_sum"] += float(first_place[seat])
 
   elapsed = max(time.perf_counter() - start_time, 1e-9)
+  average_rounds_per_game = (
+      float(np.mean(round_counts)) if round_counts else 0.0
+  )
+  median_rounds_per_game = (
+      float(np.median(round_counts)) if round_counts else 0.0
+  )
   summary = {
       "lineup": lineup,
       "games": total_games,
       "games_per_rotation": FLAGS.games_per_rotation,
       "decisions": total_decisions,
+      "average_rounds_per_game": average_rounds_per_game,
+      "median_rounds_per_game": median_rounds_per_game,
       "wall_time_seconds": elapsed,
       "games_per_second": total_games / elapsed,
       "decisions_per_second": total_decisions / elapsed,

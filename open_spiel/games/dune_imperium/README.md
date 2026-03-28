@@ -211,7 +211,10 @@ until interrupted. By default it keeps the bootstrap teacher at 512 simulations
 but drops checkpoint-guided rounds to 64 simulations because the guided search
 currently runs through the Python ISMCTS path and is much slower. It also fans
 self-play out across 4 worker processes by default, and the trainer loads shard
-files recursively from those worker subdirectories. Common overrides:
+files recursively from those worker subdirectories. The terminal output is
+centralized at the round level, so you should see progress lines like
+`completed_games=312/1000` instead of per-worker local counters. Common
+overrides:
 
 ```bash
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \

@@ -91,6 +91,12 @@ flags.DEFINE_float(
     "Emit time-based progress logs at most once every N seconds. "
     "Use 0 or a negative value to disable mid-run progress logging.",
 )
+flags.DEFINE_string(
+    "progress_path",
+    "",
+    "Optional JSON file updated after each completed game so an external "
+    "orchestrator can aggregate centralized progress.",
+)
 
 
 class DatasetWriter:
@@ -235,6 +241,50 @@ class ProgressReporter:
         np.round(total_returns / float(total_games), 3).tolist(),
     )
     self._last_log_time = now
+
+
+class ProgressStateWriter:
+  """Writes coarse worker progress to disk for centralized monitoring."""
+
+  def __init__(
+      self,
+      progress_path: str,
+      *,
+      assigned_games: int,
+      game_id_offset: int,
+  ):
+    self._progress_path = Path(progress_path) if progress_path else None
+    self._assigned_games = int(assigned_games)
+    self._game_id_offset = int(game_id_offset)
+
+  def write(
+      self,
+      *,
+      completed_games: int,
+      total_decisions: int,
+      total_returns: np.ndarray,
+      finished: bool,
+  ) -> None:
+    if self._progress_path is None:
+      return
+    avg_returns = (
+        np.round(total_returns / float(completed_games), 3).tolist()
+        if completed_games > 0
+        else []
+    )
+    payload = {
+        "assigned_games": self._assigned_games,
+        "average_returns": avg_returns,
+        "completed_games": int(completed_games),
+        "finished": bool(finished),
+        "game_id_offset": self._game_id_offset,
+        "timestamp_unix": time.time(),
+        "total_decisions": int(total_decisions),
+    }
+    self._progress_path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = self._progress_path.with_suffix(self._progress_path.suffix + ".tmp")
+    temp_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    temp_path.replace(self._progress_path)
 
 
 def create_ismcts_bots(
@@ -424,6 +474,17 @@ def main(argv: list[str]) -> None:
   total_returns = np.zeros(game.num_players(), dtype=np.float64)
   start_time = time.perf_counter()
   progress_reporter = ProgressReporter(FLAGS.progress_seconds, start_time)
+  progress_state_writer = ProgressStateWriter(
+      FLAGS.progress_path,
+      assigned_games=FLAGS.num_games,
+      game_id_offset=FLAGS.game_id_offset,
+  )
+  progress_state_writer.write(
+      completed_games=0,
+      total_decisions=0,
+      total_returns=total_returns,
+      finished=False,
+  )
 
   for game_id in range(FLAGS.num_games):
     decisions, returns = play_one_game(
@@ -439,6 +500,12 @@ def main(argv: list[str]) -> None:
     )
     total_decisions += decisions
     total_returns += returns
+    progress_state_writer.write(
+        completed_games=game_id + 1,
+        total_decisions=total_decisions,
+        total_returns=total_returns,
+        finished=False,
+    )
 
     if (game_id + 1) % FLAGS.games_per_shard == 0:
       written = writer.flush()
@@ -467,6 +534,12 @@ def main(argv: list[str]) -> None:
     logging.info("Wrote final shard with %d records", written)
 
   elapsed = max(time.perf_counter() - start_time, 1e-9)
+  progress_state_writer.write(
+      completed_games=FLAGS.num_games,
+      total_decisions=total_decisions,
+      total_returns=total_returns,
+      finished=True,
+  )
   summary = {
       "games": FLAGS.num_games,
       "decisions": total_decisions,
