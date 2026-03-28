@@ -25,6 +25,7 @@ from absl import flags
 from absl import logging
 import numpy as np
 import pyspiel
+import torch
 
 from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
@@ -75,10 +76,35 @@ flags.DEFINE_string(
     "auto",
     "Device used when loading a policy checkpoint for guided search.",
 )
+flags.DEFINE_string(
+    "guided_backend",
+    "auto",
+    "Guided checkpoint backend: auto, cpp, or python.",
+)
+flags.DEFINE_string(
+    "policy_torchscript",
+    "",
+    "Optional TorchScript export path for the native guided backend.",
+)
 flags.DEFINE_integer(
     "evaluator_cache_size",
     4096,
     "Maximum number of serialized states cached by the guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_batch_size",
+    1,
+    "Inference batch size for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_threads",
+    0,
+    "Inference worker threads for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_cache_shards",
+    1,
+    "Cache shards for the native guided evaluator.",
 )
 flags.DEFINE_string(
     "guided_child_selection_policy",
@@ -293,14 +319,43 @@ def create_ismcts_bots(
     model: dune_lib.DunePolicyNet | None = None,
     metadata: dune_lib.CheckpointMetadata | None = None,
     device=None,
-) -> list[pyspiel.Bot]:
+) -> tuple[list[pyspiel.Bot], str, object | None, str]:
   bots = []
   evaluator_type = FLAGS.evaluator_type.strip().lower()
   if evaluator_type == "checkpoint":
-    if model is None or metadata is None or device is None:
-      raise ValueError(
-          "--evaluator_type=checkpoint requires --policy_checkpoint."
+    if device is None:
+      raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
+    resolved_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
+    if resolved_backend == "cpp":
+      torchscript_path = dune_lib.ensure_torchscript_checkpoint(
+          FLAGS.policy_checkpoint,
+          FLAGS.policy_torchscript,
+          device=torch.device("cpu"),
       )
+      evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device=str(device),
+          batch_size=FLAGS.guided_batch_size,
+          threads=FLAGS.guided_threads,
+          cache_size=FLAGS.evaluator_cache_size,
+          cache_shards=FLAGS.guided_cache_shards,
+      )
+      for player_id in range(dune_lib.DEFAULT_PLAYERS):
+        bots.append(
+            dune_lib.create_native_guided_ismcts_bot(
+                evaluator=evaluator,
+                player_id=player_id,
+                seed=seed,
+                uct_c=FLAGS.uct_c,
+                max_simulations=FLAGS.max_simulations,
+                max_world_samples=FLAGS.max_world_samples,
+                child_selection_policy=FLAGS.guided_child_selection_policy,
+            )
+        )
+      return bots, resolved_backend, evaluator, str(torchscript_path)
+    if model is None or metadata is None:
+      raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
     for player_id in range(dune_lib.DEFAULT_PLAYERS):
       bots.append(
           dune_lib.create_guided_ismcts_bot(
@@ -317,7 +372,7 @@ def create_ismcts_bots(
               child_selection_policy=FLAGS.guided_child_selection_policy,
           )
       )
-    return bots
+    return bots, resolved_backend, None, ""
   if model is not None and metadata is not None and device is not None:
     logging.warning(
         "Ignoring --policy_checkpoint because evaluator_type=%s.", evaluator_type
@@ -335,7 +390,7 @@ def create_ismcts_bots(
             rollout_count=FLAGS.rollout_count,
         )
     )
-  return bots
+  return bots, "", None, ""
 
 
 def play_one_game(
@@ -424,11 +479,15 @@ def main(argv: list[str]) -> None:
   guided_device = None
   guided_model = None
   guided_metadata = None
+  guided_backend = ""
+  guided_evaluator = None
+  torchscript_path = ""
   if FLAGS.evaluator_type.strip().lower() == "checkpoint":
     guided_device = dune_lib.resolve_device(FLAGS.device)
-    guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
-        FLAGS.policy_checkpoint, guided_device
-    )
+    if dune_lib.resolve_guided_backend(FLAGS.guided_backend) == "python":
+      guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
+          FLAGS.policy_checkpoint, guided_device
+      )
   writer = DatasetWriter(
       output_dir=output_dir,
       num_actions=game.num_distinct_actions(),
@@ -450,25 +509,35 @@ def main(argv: list[str]) -> None:
       "num_actions": game.num_distinct_actions(),
       "observation_size": game.observation_tensor_shape()[0],
       "policy_checkpoint": FLAGS.policy_checkpoint,
+      "policy_torchscript": "",
+      "guided_backend_requested": FLAGS.guided_backend,
+      "guided_backend_resolved": "",
       "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
       "guided_evaluator_cache_size": FLAGS.evaluator_cache_size,
       "search_backend": {
           "heuristic": "cpp_ismcts_heuristic",
           "rollout": "cpp_ismcts_random_rollout",
-          "checkpoint": "python_ismcts_policy_guided",
+          "checkpoint": "guided_ismcts_pending",
       }[FLAGS.evaluator_type.strip().lower()],
   }
-  (output_dir / "metadata.json").write_text(
-      json.dumps(metadata, indent=2, sort_keys=True) + "\n"
-  )
 
   rng = np.random.default_rng(FLAGS.seed)
-  bots = create_ismcts_bots(
+  bots, guided_backend, guided_evaluator, torchscript_path = create_ismcts_bots(
       game,
       FLAGS.seed,
       model=guided_model,
       metadata=guided_metadata,
       device=guided_device,
+  )
+  if FLAGS.evaluator_type.strip().lower() == "checkpoint":
+    metadata["guided_backend_resolved"] = guided_backend
+    metadata["policy_torchscript"] = torchscript_path
+    metadata["search_backend"] = {
+        "cpp": "cpp_ismcts_policy_guided",
+        "python": "python_ismcts_policy_guided",
+    }[guided_backend]
+  (output_dir / "metadata.json").write_text(
+      json.dumps(metadata, indent=2, sort_keys=True) + "\n"
   )
   total_decisions = 0
   total_returns = np.zeros(game.num_players(), dtype=np.float64)
@@ -546,7 +615,14 @@ def main(argv: list[str]) -> None:
       "wall_time_seconds": elapsed,
       "games_per_second": FLAGS.num_games / elapsed,
       "decisions_per_second": total_decisions / elapsed,
+      "simulations_per_second": (total_decisions * FLAGS.max_simulations) / elapsed,
       "average_returns": (total_returns / max(FLAGS.num_games, 1)).tolist(),
+      "guided_backend_requested": FLAGS.guided_backend,
+      "guided_backend_resolved": guided_backend,
+      "policy_torchscript": torchscript_path,
+      "guided_evaluator_stats": dune_lib.native_guided_evaluator_stats(
+          guided_evaluator
+      ),
   }
   print(json.dumps(summary, indent=2, sort_keys=True))
 

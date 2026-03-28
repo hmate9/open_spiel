@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -28,6 +29,7 @@
 #include <utility>
 
 #include "open_spiel/algorithms/mcts.h"
+#include "open_spiel/abseil-cpp/absl/hash/hash.h"
 #include "open_spiel/abseil-cpp/absl/strings/ascii.h"
 #include "open_spiel/abseil-cpp/absl/strings/match.h"
 #include "open_spiel/abseil-cpp/absl/strings/str_cat.h"
@@ -43,6 +45,25 @@
 
 namespace open_spiel {
 namespace dune_imperium {
+template <typename H>
+H AbslHashValue(H h, const DunePlayerState& player) {
+  return H::combine(
+      std::move(h), player.leader, player.score, player.solari, player.spice,
+      player.water, player.influence, player.influence_vp_awarded,
+      player.controls, player.deck, player.discard, player.hand,
+      player.intrigue, player.played_agent_cards, player.revealed_cards,
+      player.hidden_factions, player.troops_supply, player.troops_garrison,
+      player.troops_conflict, player.combat_swords, player.reveal_persuasion,
+      player.pending_reveal_persuasion_bonus, player.spice_must_flow_discount,
+      player.imperium_discount, player.manipulated_card,
+      player.next_agent_blocked_space, player.agents_total, player.agents_used,
+      player.troops_deployed_this_turn, player.acquire_to_topdeck_this_reveal,
+      player.dispatch_envoy_active, player.high_council,
+      player.ignore_agent_occupancy_this_turn, player.swordmaster,
+      player.has_mentat, player.revealed, player.baron_bonus_revealed,
+      player.guaranteed_mentat_next_round);
+}
+
 namespace {
 
 using json = nlohmann::json;
@@ -288,6 +309,8 @@ int ComputeCombatStrength(const DunePlayerState& player);
 int NextPlayerCyclic(const DuneImperiumState& state, int player);
 int NextUnrevealedPlayer(const DuneImperiumState& state, int player);
 bool HasAnyRemainingAgentPlacement(const DuneImperiumState& state, int player);
+bool IsPaul(const DunePlayerState& player);
+bool IsBaronVladimir(const DunePlayerState& player);
 bool IsSpaceAvailableToPlayer(const DuneImperiumState& state, int player,
                               int card_index, SpaceId space);
 void CompleteAgentAction(DuneImperiumState& state, int player, int card_index,
@@ -493,6 +516,121 @@ int AbsoluteSeat(const DuneImperiumState& state, int viewer, int relative) {
 std::vector<int> SortedCards(std::vector<int> cards) {
   std::sort(cards.begin(), cards.end());
   return cards;
+}
+
+struct DuneObservedPlayerView {
+  int relative_seat;
+  const DunePlayerState* player;
+};
+
+template <typename H>
+H AbslHashValue(H h, const DuneObservedPlayerView& view) {
+  const DunePlayerState& player = *view.player;
+  h = H::combine(
+      std::move(h), view.relative_seat, player.leader, player.score,
+      player.solari, player.spice, player.water, player.troops_supply,
+      player.troops_garrison, player.troops_conflict, player.combat_swords,
+      player.reveal_persuasion, player.spice_must_flow_discount,
+      player.imperium_discount, player.manipulated_card,
+      player.next_agent_blocked_space, player.agents_total, player.agents_used,
+      player.hand.size(), player.intrigue.size(), player.deck.size(),
+      player.discard.size(), player.influence, player.influence_vp_awarded,
+      player.controls, player.acquire_to_topdeck_this_reveal,
+      player.dispatch_envoy_active, player.high_council,
+      player.ignore_agent_occupancy_this_turn, player.swordmaster,
+      player.has_mentat, player.revealed, player.baron_bonus_revealed,
+      player.guaranteed_mentat_next_round, player.played_agent_cards,
+      player.revealed_cards);
+  const bool reveals_hidden_factions =
+      player.baron_bonus_revealed && player.hidden_factions[0] != -1 &&
+      player.hidden_factions[1] != -1;
+  h = H::combine(std::move(h), reveals_hidden_factions);
+  if (reveals_hidden_factions) {
+    h = H::combine(std::move(h), player.hidden_factions);
+  }
+  return h;
+}
+
+struct DuneObservationKeyView {
+  const DuneImperiumState* state;
+  int player;
+};
+
+template <typename H>
+H AbslHashValue(H h, const DuneObservationKeyView& view) {
+  const DuneImperiumState& state = *view.state;
+  const int player = view.player;
+  const int relative_current =
+      state.current_player_ >= 0
+          ? RelativeSeat(state, player, state.current_player_)
+          : state.current_player_;
+  h = H::combine(
+      std::move(h), state.players_.size(), state.round_,
+      static_cast<int>(state.phase_), relative_current,
+      RelativeSeat(state, player, state.first_player_),
+      static_cast<int>(state.pending_decision_),
+      static_cast<int>(state.pending_continuation_), state.continuation_arg_,
+      state.pending_arg0_, state.pending_arg1_, state.reveal_resolution_index_,
+      state.current_conflict_, state.current_conflict_control_space_,
+      state.high_council_seats_taken_, state.imperium_deck_.size(),
+      state.intrigue_deck_.size(), state.conflict_deck_.size(),
+      state.imperium_row_);
+  std::array<int, kNumFactions> relative_alliance{};
+  for (int faction = 0; faction < kNumFactions; ++faction) {
+    relative_alliance[faction] =
+        RelativeSeat(state, player, state.alliance_owner_[faction]);
+  }
+  std::array<int, kNumControlSpaces> relative_control{};
+  for (int control = 0; control < kNumControlSpaces; ++control) {
+    relative_control[control] =
+        RelativeSeat(state, player, state.control_owner_[control]);
+  }
+  h = H::combine(std::move(h), relative_alliance, relative_control,
+                 state.maker_bonus_spice_, state.intrigue_discard_);
+  for (int space = 0; space < kNumBoardSpaces; ++space) {
+    for (int rel = 0; rel < state.players_.size(); ++rel) {
+      h = H::combine(std::move(h),
+                     state.space_agent_counts_[space]
+                                             [AbsoluteSeat(state, player, rel)]);
+    }
+  }
+  for (int rel = 0; rel < state.players_.size(); ++rel) {
+    const int actual = AbsoluteSeat(state, player, rel);
+    h = H::combine(std::move(h),
+                   DuneObservedPlayerView{rel, &state.players_[actual]});
+  }
+  return h;
+}
+
+struct DuneInformationKeyView {
+  const DuneImperiumState* state;
+  int player;
+};
+
+template <typename H>
+H AbslHashValue(H h, const DuneInformationKeyView& view) {
+  const DuneImperiumState& state = *view.state;
+  const DunePlayerState& player = state.players_[view.player];
+  std::vector<int> sorted_deck = player.deck;
+  bool has_known_top_card = false;
+  int top_card = -1;
+  if (IsPaul(player) && !sorted_deck.empty()) {
+    has_known_top_card = true;
+    top_card = sorted_deck.back();
+    sorted_deck.pop_back();
+  }
+  std::sort(sorted_deck.begin(), sorted_deck.end());
+  h = H::combine(std::move(h), DuneObservationKeyView{&state, view.player},
+                 player.hand, player.intrigue, player.discard, sorted_deck,
+                 has_known_top_card, top_card);
+  const bool reveals_hidden_factions =
+      IsBaronVladimir(player) && player.hidden_factions[0] != -1 &&
+      player.hidden_factions[1] != -1;
+  h = H::combine(std::move(h), reveals_hidden_factions);
+  if (reveals_hidden_factions) {
+    h = H::combine(std::move(h), player.hidden_factions);
+  }
+  return h;
 }
 
 template <typename T, size_t N>
@@ -1146,13 +1284,20 @@ DuneImperiumState::DuneImperiumState(const DuneImperiumState& other)
       conflict_deck_(other.conflict_deck_),
       queued_decisions_(other.queued_decisions_),
       players_(other.players_),
-      rng_(other.rng_) {}
+      rng_(other.rng_),
+      observation_hash_cache_valid_(other.observation_hash_cache_valid_),
+      observation_hash_cache_(other.observation_hash_cache_),
+      information_state_hash_cache_valid_(
+          other.information_state_hash_cache_valid_),
+      information_state_hash_cache_(other.information_state_hash_cache_) {}
 
 void DuneImperiumState::InvalidateCachedViews() const {
   legal_actions_cache_valid_ = false;
   legal_actions_cache_.clear();
   observation_cache_valid_.fill(false);
+  observation_hash_cache_valid_.fill(false);
   information_state_cache_valid_.fill(false);
+  information_state_hash_cache_valid_.fill(false);
 }
 
 double DuneImperiumGame::MinUtility() const {
@@ -2897,6 +3042,30 @@ std::string DuneImperiumState::InformationStateString(Player player) const {
   return information_state_cache_[player];
 }
 
+absl::string_view DuneImperiumState::InformationStateStringView(
+    Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+  if (!information_state_cache_valid_[player]) {
+    InformationStateString(player);
+  }
+  return information_state_cache_[player];
+}
+
+std::array<uint64_t, 2> DuneImperiumState::InformationStateHash(
+    Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+  if (!information_state_hash_cache_valid_[player]) {
+    const DuneInformationKeyView view{this, player};
+    information_state_hash_cache_[player] = {
+        absl::HashOf(0x4f1bbcdc5d54bafbULL, view),
+        absl::HashOf(0x94d049bb133111ebULL, view)};
+    information_state_hash_cache_valid_[player] = true;
+  }
+  return information_state_hash_cache_[player];
+}
+
 std::string DuneImperiumState::ObservationString(Player player) const {
   SPIEL_CHECK_GE(player, 0);
   SPIEL_CHECK_LT(player, players_.size());
@@ -2982,6 +3151,30 @@ std::string DuneImperiumState::ObservationString(Player player) const {
   observation_cache_[player] = out;
   observation_cache_valid_[player] = true;
   return observation_cache_[player];
+}
+
+absl::string_view DuneImperiumState::ObservationStringView(
+    Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+  if (!observation_cache_valid_[player]) {
+    ObservationString(player);
+  }
+  return observation_cache_[player];
+}
+
+std::array<uint64_t, 2> DuneImperiumState::ObservationHash(
+    Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+  if (!observation_hash_cache_valid_[player]) {
+    const DuneObservationKeyView view{this, player};
+    observation_hash_cache_[player] = {
+        absl::HashOf(0x243f6a8885a308d3ULL, view),
+        absl::HashOf(0x13198a2e03707344ULL, view)};
+    observation_hash_cache_valid_[player] = true;
+  }
+  return observation_hash_cache_[player];
 }
 
 void DuneImperiumState::ObservationTensor(Player player,
@@ -3211,6 +3404,25 @@ std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
 
 std::unique_ptr<State> DuneImperiumState::Clone() const {
   return std::unique_ptr<State>(new DuneImperiumState(*this));
+}
+
+std::array<uint64_t, 2> DuneImperiumState::GuidedEvaluatorCacheKey() const {
+  const std::string rng_state = SerializeRng(rng_);
+  auto hash_with_salt = [&](uint64_t salt) {
+    return absl::HashOf(
+        salt, static_cast<int>(phase_), round_, first_player_, current_player_,
+        combat_priority_player_, consecutive_combat_passes_,
+        static_cast<int>(pending_decision_),
+        static_cast<int>(pending_continuation_), continuation_arg_,
+        pending_arg0_, pending_arg1_, reveal_resolution_index_,
+        current_conflict_, current_conflict_control_space_,
+        most_recent_reveal_player_, high_council_seats_taken_, imperium_row_,
+        alliance_owner_, control_owner_, maker_bonus_spice_,
+        space_agent_counts_, imperium_deck_, intrigue_deck_, intrigue_discard_,
+        conflict_deck_, queued_decisions_, players_, rng_state);
+  };
+  return {hash_with_salt(0x243f6a8885a308d3ULL),
+          hash_with_salt(0x13198a2e03707344ULL)};
 }
 
 namespace {
@@ -3533,6 +3745,23 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
   std::sort(actions.begin(), actions.end());
   legal_actions_cache_ = actions;
   legal_actions_cache_valid_ = true;
+  return legal_actions_cache_;
+}
+
+absl::Span<const Action> DuneImperiumState::LegalActionsView() const {
+  if (phase_ == Phase::kSetupChance) {
+    legal_actions_cache_ = {kSetupChanceAction};
+    legal_actions_cache_valid_ = true;
+    return legal_actions_cache_;
+  }
+  if (phase_ == Phase::kTerminal) {
+    legal_actions_cache_.clear();
+    legal_actions_cache_valid_ = true;
+    return legal_actions_cache_;
+  }
+  if (!legal_actions_cache_valid_) {
+    LegalActions();
+  }
   return legal_actions_cache_;
 }
 

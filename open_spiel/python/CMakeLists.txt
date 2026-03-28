@@ -107,6 +107,8 @@ set(PYTHON_BINDINGS ${PYTHON_BINDINGS}
   pybind11/python_policy.h
   pybind11/utils.cc
   pybind11/utils.h
+  ../games/dune_imperium/torchscript_evaluator.cc
+  ../games/dune_imperium/torchscript_evaluator.h
 )
 
 if (OPEN_SPIEL_BUILD_WITH_ACPC)
@@ -135,6 +137,9 @@ endif()
 
 add_library(pyspiel MODULE ${PYTHON_BINDINGS} ${OPEN_SPIEL_OBJECTS})
 target_link_directories(pyspiel PUBLIC ${Python3_LIBRARY_DIRS})
+if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
+  target_link_libraries(pyspiel ${TORCH_LIBRARIES})
+endif()
 
 # Without this, the binary is called `libpyspiel.so`
 set_target_properties(pyspiel PROPERTIES PREFIX "")
@@ -323,6 +328,7 @@ if (OPEN_SPIEL_ENABLE_PYTORCH)
   set(PYTHON_TESTS ${PYTHON_TESTS}
       # RCFR PyTorch test causing problems. Disabled for now.
       # pytorch/rcfr_pytorch_test.py
+      examples/dune_imperium_guided_test.py
       pytorch/dqn_pytorch_test.py
       pytorch/boltzmann_dqn_pytorch_test.py
       pytorch/nfsp_pytorch_test.py

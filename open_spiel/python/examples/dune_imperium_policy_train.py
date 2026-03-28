@@ -42,6 +42,11 @@ flags.DEFINE_string(
     "/tmp/dune_imperium_policy.pt",
     "Checkpoint path for the best validation model.",
 )
+flags.DEFINE_string(
+    "torchscript_output_path",
+    "",
+    "Optional TorchScript export path for the best validation checkpoint.",
+)
 flags.DEFINE_integer("seed", 20260328, "Random seed for train/validation split.")
 flags.DEFINE_string("device", "auto", "Training device: auto, cpu, cuda, or mps.")
 flags.DEFINE_integer("batch_size", 1024, "Mini-batch size.")
@@ -323,6 +328,7 @@ def main(argv: list[str]) -> None:
   summary = {
       "dataset_dir": str(dataset_dir),
       "output_path": str(output_path),
+      "torchscript_output_path": "",
       "examples": int(total_examples),
       "best_epoch": best_epoch,
       "best_val_loss": best_val_loss,
@@ -331,6 +337,13 @@ def main(argv: list[str]) -> None:
       "wall_time_seconds": elapsed,
       "device": str(device),
   }
+  if FLAGS.torchscript_output_path:
+    torchscript_path = dune_lib.export_torchscript_checkpoint(
+        output_path,
+        FLAGS.torchscript_output_path,
+        device=torch.device("cpu"),
+    )
+    summary["torchscript_output_path"] = str(torchscript_path)
   summary_path = output_path.with_suffix(output_path.suffix + ".json")
   summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
   print(json.dumps(summary, indent=2, sort_keys=True))

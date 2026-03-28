@@ -35,7 +35,8 @@ ISMCTSBot::ISMCTSBot(int seed, std::shared_ptr<Evaluator> evaluator,
                      double uct_c, int max_simulations, int max_world_samples,
                      ISMCTSFinalPolicyType final_policy_type,
                      bool use_observation_string,
-                     bool allow_inconsistent_action_sets)
+                     bool allow_inconsistent_action_sets,
+                     ChildSelectionPolicy child_selection_policy)
     : rng_(seed),
       evaluator_(evaluator),
       uct_c_(uct_c),
@@ -43,7 +44,8 @@ ISMCTSBot::ISMCTSBot(int seed, std::shared_ptr<Evaluator> evaluator,
       max_world_samples_(max_world_samples),
       final_policy_type_(final_policy_type),
       use_observation_string_(use_observation_string),
-      allow_inconsistent_action_sets_(allow_inconsistent_action_sets) {}
+      allow_inconsistent_action_sets_(allow_inconsistent_action_sets),
+      child_selection_policy_(child_selection_policy) {}
 
 double ISMCTSBot::RandomNumber() { return absl::Uniform(rng_, 0.0, 1.0); }
 
@@ -51,13 +53,18 @@ void ISMCTSBot::Reset() {
   nodes_.clear();
   node_pool_.clear();
   root_samples_.clear();
+  nodes_.reserve(max_simulations_ + 1);
+  node_pool_.reserve(max_simulations_ + 1);
+  if (max_world_samples_ > 0) {
+    root_samples_.reserve(max_world_samples_);
+  }
 }
 
 ISMCTSStateKey ISMCTSBot::GetStateKey(const State& state) const {
   if (use_observation_string_) {
-    return {state.CurrentPlayer(), state.ObservationString()};
+    return {state.CurrentPlayer(), state.ObservationHash()};
   } else {
-    return {state.CurrentPlayer(), state.InformationStateString()};
+    return {state.CurrentPlayer(), state.InformationStateHash()};
   }
 }
 
@@ -71,24 +78,26 @@ ActionsAndProbs ISMCTSBot::RunSearch(const State& state) {
   // Optimization in case of single legal action, and support for games which
   // do not support ResampleFromInfostate in certain specific (single action)
   // states.
-  std::vector<Action> legal_actions = state.LegalActions();
+  absl::Span<const Action> legal_actions = state.LegalActionsView();
   if (legal_actions.size() == 1) return {{legal_actions[0], 1.0}};
 
   root_node_ = CreateNewNode(state);
   SPIEL_CHECK_TRUE(root_node_ != nullptr);
 
-  auto root_infostate_key = GetStateKey(state);
+  const ISMCTSStateKey root_infostate_key = GetStateKey(state);
 
   for (int sim = 0; sim < max_simulations_; ++sim) {
     std::unique_ptr<State> sampled_root_state = SampleRootState(state);
-    SPIEL_CHECK_TRUE(root_infostate_key == GetStateKey(*sampled_root_state));
     SPIEL_CHECK_TRUE(sampled_root_state != nullptr);
+#ifndef NDEBUG
+    SPIEL_CHECK_TRUE(root_infostate_key == GetStateKey(*sampled_root_state));
+#endif
     RunSimulation(sampled_root_state.get());
   }
 
   if (allow_inconsistent_action_sets_) {
     // Filter illegals for this state.
-    std::vector<Action> legal_actions = state.LegalActions();
+    absl::Span<const Action> legal_actions = state.LegalActionsView();
     ISMCTSNode temp_node = FilterIllegals(root_node_, legal_actions);
     SPIEL_CHECK_GT(temp_node.total_visits, 0);
     return GetFinalPolicy(state, &temp_node);
@@ -170,7 +179,7 @@ ActionsAndProbs ISMCTSBot::GetFinalPolicy(const State& state,
   // In case the search didn't cover all the legal moves, at zero probability
   // for all the remaining actions.
   int policy_size = policy.size();
-  std::vector<Action> legal_actions = state.LegalActions();
+  absl::Span<const Action> legal_actions = state.LegalActionsView();
   if (policy_size < legal_actions.size()) {
     for (Action action : legal_actions) {
       if (node->child_info.find(action) == node->child_info.end()) {
@@ -209,10 +218,10 @@ std::unique_ptr<State> ISMCTSBot::ResampleFromInfostate(const State& state) {
 }
 
 ISMCTSNode* ISMCTSBot::CreateNewNode(const State& state) {
-  auto infostate_key = GetStateKey(state);
-  node_pool_.push_back(std::unique_ptr<ISMCTSNode>(new ISMCTSNode));
-  ISMCTSNode* node = node_pool_.back().get();
-  nodes_[infostate_key] = node;
+  ISMCTSStateKey infostate_key = GetStateKey(state);
+  node_pool_.emplace_back();
+  ISMCTSNode* node = &node_pool_.back();
+  nodes_.emplace(infostate_key, node);
   node->total_visits = kUnexpandedVisitCount;
   return node;
 }
@@ -227,18 +236,21 @@ ISMCTSNode* ISMCTSBot::LookupNode(const State& state) {
 }
 
 ISMCTSNode* ISMCTSBot::LookupOrCreateNode(const State& state) {
-  ISMCTSNode* node = LookupNode(state);
-  if (node != nullptr) {
-    return node;
-  } else {
-    return CreateNewNode(state);
+  ISMCTSStateKey infostate_key = GetStateKey(state);
+  auto iter = nodes_.find(infostate_key);
+  if (iter != nodes_.end()) {
+    return iter->second;
   }
+  node_pool_.emplace_back();
+  ISMCTSNode* node = &node_pool_.back();
+  nodes_.emplace(infostate_key, node);
+  node->total_visits = kUnexpandedVisitCount;
+  return node;
 }
 
 ISMCTSNode ISMCTSBot::FilterIllegals(
-    ISMCTSNode* node, const std::vector<Action>& legal_actions) const {
+    ISMCTSNode* node, absl::Span<const Action> legal_actions) const {
   ISMCTSNode new_node = *node;
-  std::vector<Action> to_delete;
   for (const auto& action_and_child : node->child_info) {
     if (std::find(legal_actions.begin(), legal_actions.end(),
                   action_and_child.first) == legal_actions.end()) {
@@ -251,14 +263,48 @@ ISMCTSNode ISMCTSBot::FilterIllegals(
   return new_node;
 }
 
-void ISMCTSBot::ExpandIfNecessary(ISMCTSNode* node, Action action) const {
-  if (node->child_info.find(action) == node->child_info.end()) {
-    node->child_info[action] = ChildInfo{0, 0.0};
+void ISMCTSBot::RepopulatePriorMap(const State& state, ISMCTSNode* node) const {
+  node->prior_map.clear();
+  ActionsAndProbs prior = evaluator_->Prior(state);
+  node->prior_map.reserve(prior.size());
+  for (const auto& action_and_prob : prior) {
+    node->prior_map[action_and_prob.first] = action_and_prob.second;
+  }
+  double sum_probs = 0.0;
+  for (const auto& action_and_prob : node->prior_map) {
+    sum_probs += action_and_prob.second;
+  }
+  if (sum_probs <= 0.0) {
+    return;
+  }
+  for (auto& action_and_prob : node->prior_map) {
+    action_and_prob.second /= sum_probs;
   }
 }
 
+void ISMCTSBot::ExpandIfNecessary(const State& state, ISMCTSNode* node,
+                                  Action action) const {
+  if (node->child_info.find(action) == node->child_info.end()) {
+    if (NeedsPriorMap() && allow_inconsistent_action_sets_ &&
+        node->prior_map.find(action) == node->prior_map.end()) {
+      RepopulatePriorMap(state, node);
+    }
+    double prior = 0.0;
+    auto prior_it = node->prior_map.find(action);
+    if (prior_it != node->prior_map.end()) {
+      prior = prior_it->second;
+    }
+    node->child_info[action] = ChildInfo{0, 0.0, prior};
+  }
+}
+
+bool ISMCTSBot::NeedsPriorMap() const {
+  return allow_inconsistent_action_sets_ ||
+         child_selection_policy_ == ChildSelectionPolicy::PUCT;
+}
+
 Action ISMCTSBot::SelectActionTreePolicy(
-    ISMCTSNode* node, const std::vector<Action>& legal_actions) {
+    const State& state, ISMCTSNode* node, absl::Span<const Action> legal_actions) {
   // Check to see if we are allowing inconsistent action sets.
   if (allow_inconsistent_action_sets_) {
     // If so, it could mean that the node has actions with child info that are
@@ -268,19 +314,28 @@ Action ISMCTSBot::SelectActionTreePolicy(
       // If we've filtered everything, return a random action.
       Action action =
           legal_actions[absl::Uniform(rng_, 0u, legal_actions.size())];
-      ExpandIfNecessary(node, action);
+      ExpandIfNecessary(state, node, action);
       return action;
     } else {
-      return SelectActionUCB(&temp_node);
+      return SelectAction(&temp_node);
     }
   } else {
-    return SelectActionUCB(node);
+    return SelectAction(node);
   }
 }
 
-Action ISMCTSBot::SelectActionUCB(ISMCTSNode* node) {
-  std::vector<std::pair<Action, double>> actions_and_values;
-  double max_value = -std::numeric_limits<double>::infinity();
+Action ISMCTSBot::SelectAction(ISMCTSNode* node) {
+  Action best_action = kInvalidAction;
+  double best_value = -std::numeric_limits<double>::infinity();
+  int num_best_actions = 0;
+  const double log_total_visits =
+      child_selection_policy_ == ChildSelectionPolicy::UCT
+          ? std::log(node->total_visits)
+          : 0.0;
+  const double sqrt_total_visits =
+      child_selection_policy_ == ChildSelectionPolicy::PUCT
+          ? std::sqrt(static_cast<double>(node->total_visits))
+          : 0.0;
 
   for (const auto& action_and_child : node->child_info) {
     // Every child should have at least one visit because the child is only
@@ -289,47 +344,54 @@ Action ISMCTSBot::SelectActionUCB(ISMCTSNode* node) {
     SPIEL_CHECK_GT(action_and_child.second.visits, 0);
 
     Action action = action_and_child.first;
-    double uct_val = action_and_child.second.value() +
-                     uct_c_ * std::sqrt(std::log(node->total_visits) /
-                                        action_and_child.second.visits);
+    const ChildInfo& child = action_and_child.second;
+    double action_value = child.value();
+    switch (child_selection_policy_) {
+      case ChildSelectionPolicy::UCT:
+        action_value +=
+            uct_c_ * std::sqrt(log_total_visits / child.visits);
+        break;
+      case ChildSelectionPolicy::PUCT:
+        action_value += uct_c_ * child.prior * sqrt_total_visits /
+                        (1.0 + static_cast<double>(child.visits));
+        break;
+    }
 
-    actions_and_values.push_back({action, uct_val});
-    max_value = std::max(max_value, uct_val);
-  }
-
-  std::vector<Action> candidates;
-  for (const auto& action_and_value : actions_and_values) {
-    if (action_and_value.second > max_value - kTieTolerance) {
-      candidates.push_back(action_and_value.first);
+    if (action_value > best_value + kTieTolerance) {
+      best_value = action_value;
+      best_action = action;
+      num_best_actions = 1;
+    } else if (action_value >= best_value - kTieTolerance) {
+      ++num_best_actions;
+      if (absl::Uniform(rng_, 0, num_best_actions) == 0) {
+        best_action = action;
+      }
     }
   }
 
-  SPIEL_CHECK_GE(candidates.size(), 1);
-
-  if (candidates.size() == 1) {
-    return candidates[0];
-  } else {
-    return candidates[absl::Uniform(rng_, 0u, candidates.size())];
-  }
+  SPIEL_CHECK_NE(best_action, kInvalidAction);
+  return best_action;
 }
 
 Action ISMCTSBot::CheckExpand(ISMCTSNode* node,
-                              const std::vector<Action>& legal_actions) {
+                              absl::Span<const Action> legal_actions) {
   // Fast check in the common/default case.
   if (!allow_inconsistent_action_sets_ &&
       node->child_info.size() == legal_actions.size()) {
     return kInvalidAction;
   }
 
-  // Shuffle the legal actions to remove the bias from the move order.
-  std::vector<Action> legal_actions_copy = legal_actions;
-  std::shuffle(legal_actions_copy.begin(), legal_actions_copy.end(), rng_);
-  for (Action action : legal_actions_copy) {
+  Action selected_action = kInvalidAction;
+  int num_candidates = 0;
+  for (Action action : legal_actions) {
     if (node->child_info.find(action) == node->child_info.end()) {
-      return action;
+      ++num_candidates;
+      if (absl::Uniform(rng_, 0, num_candidates) == 0) {
+        selected_action = action;
+      }
     }
   }
-  return kInvalidAction;
+  return selected_action;
 }
 
 std::vector<double> ISMCTSBot::RunSimulation(State* state) {
@@ -342,7 +404,7 @@ std::vector<double> ISMCTSBot::RunSimulation(State* state) {
     return RunSimulation(state);
   }
 
-  std::vector<Action> legal_actions = state->LegalActions();
+  absl::Span<const Action> legal_actions = state->LegalActionsView();
   Player cur_player = state->CurrentPlayer();
   ISMCTSNode* node = LookupOrCreateNode(*state);
   SPIEL_CHECK_TRUE(node != nullptr);
@@ -350,16 +412,22 @@ std::vector<double> ISMCTSBot::RunSimulation(State* state) {
   if (node->total_visits == kUnexpandedVisitCount) {
     // Newly created node, so we've just stepped out of the tree.
     node->total_visits = 0;  // Expand the node.
+    node->child_info.reserve(legal_actions.size());
+    if (NeedsPriorMap()) {
+      RepopulatePriorMap(*state, node);
+    } else {
+      node->prior_map.clear();
+    }
     return evaluator_->Evaluate(*state);
   } else {
     // Apply tree policy.
     Action chosen_action = CheckExpand(node, legal_actions);
     if (chosen_action != kInvalidAction) {
       // Expand.
-      ExpandIfNecessary(node, chosen_action);
+      ExpandIfNecessary(*state, node, chosen_action);
     } else {
       // No expansion, so use the tree policy to select.
-      chosen_action = SelectActionTreePolicy(node, legal_actions);
+      chosen_action = SelectActionTreePolicy(*state, node, legal_actions);
     }
 
     SPIEL_CHECK_NE(chosen_action, kInvalidAction);

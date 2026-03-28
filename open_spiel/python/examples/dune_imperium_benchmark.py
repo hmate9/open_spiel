@@ -23,6 +23,7 @@ from absl import app
 from absl import flags
 import numpy as np
 import pyspiel
+import torch
 
 from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
@@ -54,10 +55,35 @@ flags.DEFINE_string(
     "Optional distilled checkpoint used to guide Python ISMCTS search.",
 )
 flags.DEFINE_string("device", "auto", "Device used for checkpoint-guided search.")
+flags.DEFINE_string(
+    "guided_backend",
+    "auto",
+    "Guided checkpoint backend: auto, cpp, or python.",
+)
+flags.DEFINE_string(
+    "policy_torchscript",
+    "",
+    "Optional TorchScript export path for the native guided backend.",
+)
 flags.DEFINE_integer(
     "evaluator_cache_size",
     4096,
     "Maximum number of serialized states cached by guided evaluators.",
+)
+flags.DEFINE_integer(
+    "guided_batch_size",
+    1,
+    "Inference batch size for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_threads",
+    0,
+    "Inference worker threads for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_cache_shards",
+    1,
+    "Cache shards for the native guided evaluator.",
 )
 flags.DEFINE_string(
     "guided_child_selection_policy",
@@ -69,9 +95,38 @@ flags.DEFINE_string(
 def create_bots(game: pyspiel.Game):
   evaluator_type = FLAGS.evaluator_type.strip().lower()
   if evaluator_type == "checkpoint":
+    resolved_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
     device = dune_lib.resolve_device(FLAGS.device)
+    if resolved_backend == "cpp":
+      torchscript_path = dune_lib.ensure_torchscript_checkpoint(
+          FLAGS.policy_checkpoint,
+          FLAGS.policy_torchscript,
+          device=torch.device("cpu"),
+      )
+      evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device=str(device),
+          batch_size=FLAGS.guided_batch_size,
+          threads=FLAGS.guided_threads,
+          cache_size=FLAGS.evaluator_cache_size,
+          cache_shards=FLAGS.guided_cache_shards,
+      )
+      bots = [
+          dune_lib.create_native_guided_ismcts_bot(
+              evaluator=evaluator,
+              player_id=player_id,
+              seed=FLAGS.seed,
+              uct_c=FLAGS.uct_c,
+              max_simulations=FLAGS.max_simulations,
+              max_world_samples=FLAGS.max_world_samples,
+              child_selection_policy=FLAGS.guided_child_selection_policy,
+          )
+          for player_id in range(dune_lib.DEFAULT_PLAYERS)
+      ]
+      return bots, resolved_backend, evaluator, str(torchscript_path)
     model, metadata, _ = dune_lib.load_checkpoint(FLAGS.policy_checkpoint, device)
-    return [
+    bots = [
         dune_lib.create_guided_ismcts_bot(
             game=game,
             player_id=player_id,
@@ -87,7 +142,8 @@ def create_bots(game: pyspiel.Game):
         )
         for player_id in range(dune_lib.DEFAULT_PLAYERS)
     ]
-  return [
+    return bots, resolved_backend, None, ""
+  bots = [
       dune_lib.create_cpp_ismcts_bot(
           game=game,
           player_id=player_id,
@@ -100,6 +156,7 @@ def create_bots(game: pyspiel.Game):
       )
       for player_id in range(dune_lib.DEFAULT_PLAYERS)
   ]
+  return bots, "", None, ""
 
 
 def play_one_game(game: pyspiel.Game, bots, rng: np.random.Generator):
@@ -132,7 +189,7 @@ def main(argv: list[str]) -> None:
     raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
 
   game = pyspiel.load_game(dune_lib.build_game_string())
-  bots = create_bots(game)
+  bots, guided_backend, guided_evaluator, torchscript_path = create_bots(game)
   rng = np.random.default_rng(FLAGS.seed)
 
   total_decisions = 0
@@ -151,12 +208,19 @@ def main(argv: list[str]) -> None:
       "max_simulations": FLAGS.max_simulations,
       "max_world_samples": FLAGS.max_world_samples,
       "rollout_count": FLAGS.rollout_count,
+      "guided_backend_requested": FLAGS.guided_backend,
+      "guided_backend_resolved": guided_backend,
+      "policy_torchscript": torchscript_path,
       "wall_time_seconds": elapsed,
       "games_per_second": FLAGS.num_games / elapsed,
       "decisions": total_decisions,
       "decisions_per_second": total_decisions / elapsed,
+      "simulations_per_second": (total_decisions * FLAGS.max_simulations) / elapsed,
       "average_decisions_per_game": total_decisions / max(FLAGS.num_games, 1),
       "average_returns": (total_returns / max(FLAGS.num_games, 1)).tolist(),
+      "guided_evaluator_stats": dune_lib.native_guided_evaluator_stats(
+          guided_evaluator
+      ),
   }
   print(json.dumps(summary, indent=2, sort_keys=True))
 

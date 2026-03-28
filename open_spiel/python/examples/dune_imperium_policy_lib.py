@@ -42,6 +42,7 @@ DEFAULT_LEADER_SLUGS = (
 DEFAULT_PLAYERS = 3
 DEFAULT_RETURN_MODE = "final_vp"
 DEFAULT_NUM_ACTIONS = 4096
+SUPPORTED_GUIDED_BACKENDS = ("auto", "cpp", "python")
 
 
 def build_game_string(
@@ -98,6 +99,34 @@ def create_cpp_ismcts_bot(
       False,
       False,
   )
+
+
+def torchscript_guided_enabled() -> bool:
+  return bool(
+      hasattr(pyspiel, "dune_imperium_torchscript_enabled")
+      and pyspiel.dune_imperium_torchscript_enabled()
+  )
+
+
+def resolve_guided_backend(requested_backend: str) -> str:
+  backend = requested_backend.strip().lower()
+  if backend not in SUPPORTED_GUIDED_BACKENDS:
+    raise ValueError(
+        f"Unsupported guided backend {requested_backend!r}; expected one of "
+        f"{', '.join(SUPPORTED_GUIDED_BACKENDS)}."
+    )
+  if backend == "auto":
+    return "cpp" if torchscript_guided_enabled() else "python"
+  if backend == "cpp" and not torchscript_guided_enabled():
+    raise ValueError(
+        "guided_backend=cpp requires a pyspiel build with libtorch support."
+    )
+  return backend
+
+
+def default_torchscript_path(checkpoint_path: str | Path) -> Path:
+  checkpoint_path = Path(checkpoint_path)
+  return checkpoint_path.with_suffix(".ts.pt")
 
 
 def legal_action_mask(state: pyspiel.State) -> np.ndarray:
@@ -249,6 +278,101 @@ def load_checkpoint(
   return model, metadata, checkpoint
 
 
+class TorchScriptPolicyModule(nn.Module):
+  """Wraps the distilled policy net with metadata for native inference."""
+
+  def __init__(
+      self,
+      model: DunePolicyNet,
+      *,
+      value_mean: float,
+      value_std: float,
+  ):
+    super().__init__()
+    self.model = model
+    self.register_buffer(
+        "value_mean", torch.tensor(float(value_mean), dtype=torch.float32)
+    )
+    self.register_buffer(
+        "value_std", torch.tensor(float(value_std), dtype=torch.float32)
+    )
+
+  def forward(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    return self.model(observation)
+
+
+def export_torchscript_model(
+    path: str | Path,
+    model: DunePolicyNet,
+    *,
+    value_mean: float,
+    value_std: float,
+) -> Path:
+  """Exports a distilled checkpoint as a TorchScript artifact for C++ search."""
+  path = Path(path)
+  path.parent.mkdir(parents=True, exist_ok=True)
+  export_model = DunePolicyNet(
+      observation_size=model.observation_size,
+      num_actions=model.num_actions,
+      hidden_sizes=model.hidden_sizes,
+  )
+  export_model.load_state_dict(model.state_dict())
+  export_model.eval()
+  scripted = torch.jit.script(
+      TorchScriptPolicyModule(
+          export_model,
+          value_mean=value_mean,
+          value_std=value_std,
+      )
+  )
+  scripted.save(str(path))
+  return path
+
+
+def export_torchscript_checkpoint(
+    checkpoint_path: str | Path,
+    output_path: str | Path | None = None,
+    device: torch.device | None = None,
+) -> Path:
+  """Exports a `.pt` checkpoint to a TorchScript artifact consumed by C++."""
+  checkpoint_path = Path(checkpoint_path)
+  if output_path is None:
+    output_path = default_torchscript_path(checkpoint_path)
+  output_path = Path(output_path)
+  if device is None:
+    device = torch.device("cpu")
+  model, metadata, _ = load_checkpoint(checkpoint_path, device)
+  return export_torchscript_model(
+      output_path,
+      model,
+      value_mean=metadata.value_mean,
+      value_std=metadata.value_std,
+  )
+
+
+def ensure_torchscript_checkpoint(
+    checkpoint_path: str | Path,
+    torchscript_path: str | Path | None = None,
+    *,
+    device: torch.device | None = None,
+) -> Path:
+  """Creates or refreshes the TorchScript sidecar for a Python checkpoint."""
+  checkpoint_path = Path(checkpoint_path)
+  if torchscript_path is None or str(torchscript_path).strip() == "":
+    torchscript_path = default_torchscript_path(checkpoint_path)
+  torchscript_path = Path(torchscript_path)
+  if (
+      not torchscript_path.exists()
+      or torchscript_path.stat().st_mtime < checkpoint_path.stat().st_mtime
+  ):
+    export_torchscript_checkpoint(
+        checkpoint_path,
+        torchscript_path,
+        device=device or torch.device("cpu"),
+    )
+  return torchscript_path
+
+
 class StudentPolicyBot:
   """Simple inference bot backed by a trained policy network."""
 
@@ -386,6 +510,24 @@ class PolicyValueEvaluator(mcts.Evaluator):
     return priors
 
 
+def guided_child_selection_policy_enum(policy_name: str):
+  policy = policy_name.strip().lower()
+  if policy == "puct":
+    return ismcts.ChildSelectionPolicy.PUCT
+  if policy == "uct":
+    return ismcts.ChildSelectionPolicy.UCT
+  raise ValueError(f"Unsupported child_selection_policy={policy_name!r}.")
+
+
+def guided_child_selection_policy_pyspiel(policy_name: str):
+  policy = policy_name.strip().lower()
+  if policy == "puct":
+    return pyspiel.ChildSelectionPolicy.PUCT
+  if policy == "uct":
+    return pyspiel.ChildSelectionPolicy.UCT
+  raise ValueError(f"Unsupported child_selection_policy={policy_name!r}.")
+
+
 class GuidedISMCTSBot:
   """Small adapter that makes Python ISMCTS match the local bot protocol."""
 
@@ -432,15 +574,9 @@ def create_guided_ismcts_bot(
     child_selection_policy: str = "puct",
 ) -> GuidedISMCTSBot:
   """Builds a Python ISMCTS bot guided by a distilled policy/value net."""
-  policy = child_selection_policy.strip().lower()
-  if policy == "puct":
-    selection_policy = ismcts.ChildSelectionPolicy.PUCT
-  elif policy == "uct":
-    selection_policy = ismcts.ChildSelectionPolicy.UCT
-  else:
-    raise ValueError(
-        f"Unsupported child_selection_policy={child_selection_policy!r}."
-    )
+  selection_policy = guided_child_selection_policy_enum(
+      child_selection_policy
+  )
   evaluator = PolicyValueEvaluator(
       model=model,
       device=device,
@@ -462,6 +598,66 @@ def create_guided_ismcts_bot(
           child_selection_policy=selection_policy,
       )
   )
+
+
+def create_native_guided_evaluator(
+    *,
+    game: pyspiel.Game,
+    torchscript_path: str | Path,
+    device: str,
+    batch_size: int,
+    threads: int,
+    cache_size: int,
+    cache_shards: int = 1,
+):
+  """Builds the native TorchScript-backed evaluator for guided C++ ISMCTS."""
+  if not torchscript_guided_enabled():
+    raise ValueError(
+        "Native guided evaluator requested, but pyspiel lacks libtorch support."
+    )
+  return pyspiel.make_dune_imperium_torchscript_evaluator(
+      game,
+      str(torchscript_path),
+      device,
+      int(batch_size),
+      int(threads),
+      int(cache_size),
+      int(cache_shards),
+  )
+
+
+def create_native_guided_ismcts_bot(
+    *,
+    evaluator,
+    player_id: int,
+    seed: int,
+    uct_c: float,
+    max_simulations: int,
+    max_world_samples: int,
+    child_selection_policy: str = "puct",
+) -> pyspiel.Bot:
+  """Builds the native C++ ISMCTS bot backed by a shared TorchScript evaluator."""
+  return pyspiel.make_dune_imperium_guided_ismcts_bot(
+      seed + player_id,
+      evaluator,
+      uct_c,
+      max_simulations,
+      max_world_samples,
+      pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+      guided_child_selection_policy_pyspiel(child_selection_policy),
+  )
+
+
+def native_guided_evaluator_stats(evaluator) -> dict[str, object]:
+  """Returns cache and batching stats for the native guided evaluator."""
+  if evaluator is None or not hasattr(evaluator, "cache_info"):
+    return {}
+  stats = {
+      "cache": dict(evaluator.cache_info()),
+  }
+  if hasattr(evaluator, "batch_size_stats"):
+    stats["batch_size"] = dict(evaluator.batch_size_stats())
+  return stats
 
 
 def count_parameters(model: nn.Module) -> int:

@@ -25,11 +25,39 @@ from absl import flags
 from absl import logging
 import numpy as np
 import pyspiel
+import torch
 
 from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
 
 FLAGS = flags.FLAGS
+
+BOARD_SPACE_NAMES = (
+    "Conspire",
+    "Wealth",
+    "Foldspace",
+    "Heighliner",
+    "Secrets",
+    "Selective Breeding",
+    "Hardy Warriors",
+    "Stillsuits",
+    "High Council",
+    "Mentat",
+    "Rally Troops",
+    "Hall of Oratory",
+    "Swordmaster",
+    "Arrakeen",
+    "Carthag",
+    "Research Station",
+    "Sietch Tabr",
+    "The Great Flat",
+    "Hagga Basin",
+    "Imperial Basin",
+    "Secure Contract",
+    "Sell Melange",
+)
+COMBAT_PHASE = 3
+INVALID_PLAYER = -1
 
 flags.DEFINE_string(
     "lineup",
@@ -50,6 +78,16 @@ flags.DEFINE_integer(
 )
 flags.DEFINE_integer("rollout_count", 1, "Random rollouts per ISMCTS leaf.")
 flags.DEFINE_string("device", "auto", "Device used for student checkpoints.")
+flags.DEFINE_string(
+    "guided_backend",
+    "auto",
+    "Guided checkpoint backend: auto, cpp, or python.",
+)
+flags.DEFINE_string(
+    "policy_torchscript",
+    "",
+    "Optional TorchScript export path for the native guided backend.",
+)
 flags.DEFINE_float(
     "student_temperature", 0.0, "Action sampling temperature for student bots."
 )
@@ -57,6 +95,21 @@ flags.DEFINE_integer(
     "evaluator_cache_size",
     4096,
     "Maximum number of serialized states cached by guided evaluators.",
+)
+flags.DEFINE_integer(
+    "guided_batch_size",
+    1,
+    "Inference batch size for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_threads",
+    0,
+    "Inference worker threads for the native guided evaluator.",
+)
+flags.DEFINE_integer(
+    "guided_cache_shards",
+    1,
+    "Cache shards for the native guided evaluator.",
 )
 flags.DEFINE_string(
     "guided_child_selection_policy",
@@ -127,6 +180,33 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
     checkpoint_path = checkpoint_spec.split(":", 1)[1]
     max_simulations = int(simulations_spec)
     resolved_device = dune_lib.resolve_device(device)
+    resolved_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
+    if resolved_backend == "cpp":
+      torchscript_path = dune_lib.ensure_torchscript_checkpoint(
+          checkpoint_path,
+          FLAGS.policy_torchscript,
+          device=torch.device("cpu"),
+      )
+      evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device=str(resolved_device),
+          batch_size=FLAGS.guided_batch_size,
+          threads=FLAGS.guided_threads,
+          cache_size=FLAGS.evaluator_cache_size,
+          cache_shards=FLAGS.guided_cache_shards,
+      )
+      def factory(player_id: int, seed: int):
+        return dune_lib.create_native_guided_ismcts_bot(
+            evaluator=evaluator,
+            player_id=player_id,
+            seed=seed,
+            uct_c=FLAGS.uct_c,
+            max_simulations=max_simulations,
+            max_world_samples=FLAGS.max_world_samples,
+            child_selection_policy=FLAGS.guided_child_selection_policy,
+        )
+      return factory
     model, metadata, _ = dune_lib.load_checkpoint(checkpoint_path, resolved_device)
     def factory(player_id: int, seed: int):
       return dune_lib.create_guided_ismcts_bot(
@@ -146,9 +226,75 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
   raise ValueError(f"Unsupported bot spec: {spec}")
 
 
+def new_game_diagnostics(num_players: int):
+  return [
+      {
+          "field_visits": {space: 0 for space in BOARD_SPACE_NAMES},
+          "conflict_points": 0.0,
+          "faction_points": 0.0,
+          "spice_must_flow_points": 0.0,
+          "intrigue_points": 0.0,
+          "swordmaster_round": None,
+          "high_council_round": None,
+      }
+      for _ in range(num_players)
+  ]
+
+
+def extract_space_name(action_text: str) -> str | None:
+  if not action_text.startswith("PlayAgent[") or not action_text.endswith("]"):
+    return None
+  marker = ",space="
+  marker_index = action_text.find(marker)
+  if marker_index < 0:
+    return None
+  return action_text[marker_index + len(marker):-1]
+
+
+def faction_point_gains(prev_state_data, next_state_data) -> list[int]:
+  # Faction VP is modeled explicitly in the serialized state via the one-time
+  # 2-influence reward flags plus the current alliance owners.
+  gains = [0] * len(prev_state_data["players"])
+  for player_id, (prev_player, next_player) in enumerate(
+      zip(prev_state_data["players"], next_state_data["players"])
+  ):
+    for prev_awarded, next_awarded in zip(
+        prev_player["influence_vp_awarded"],
+        next_player["influence_vp_awarded"],
+    ):
+      if not prev_awarded and next_awarded:
+        gains[player_id] += 1
+
+  for prev_owner, next_owner in zip(
+      prev_state_data["alliance_owner"], next_state_data["alliance_owner"]
+  ):
+    if next_owner != prev_owner and next_owner != INVALID_PLAYER:
+      gains[next_owner] += 1
+
+  return gains
+
+
+def new_bot_stats():
+  return {
+      "games": 0,
+      "return_sum": 0.0,
+      "rank_sum": 0.0,
+      "first_place_share_sum": 0.0,
+      "field_visit_sum": {space: 0.0 for space in BOARD_SPACE_NAMES},
+      "conflict_points_sum": 0.0,
+      "faction_points_sum": 0.0,
+      "spice_must_flow_points_sum": 0.0,
+      "intrigue_points_sum": 0.0,
+      "swordmaster_round_sum": 0.0,
+      "swordmaster_games": 0,
+      "high_council_round_sum": 0.0,
+      "high_council_games": 0,
+  }
+
+
 def play_game(game: pyspiel.Game, bot_specs: list[str],
               bot_factories, rng: np.random.Generator
-              ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int]:
+              ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int, list[dict]]:
   state = game.new_initial_state()
   bots = [
       bot_factories[spec](player_id, FLAGS.seed + player_id)
@@ -160,6 +306,8 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
   # Count player decisions separately from the game round. Chance nodes are
   # excluded because they do not correspond to a bot/player taking a turn.
   decision_count = 0
+  state_data = json.loads(state.serialize())
+  diagnostics = new_game_diagnostics(len(bot_specs))
   while not state.is_terminal():
     if state.is_chance_node():
       outcomes, probs = zip(*state.chance_outcomes())
@@ -167,23 +315,77 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
       for bot in bots:
         bot.inform_action(state, pyspiel.PlayerId.CHANCE, action)
       state.apply_action(action)
+      state_data = json.loads(state.serialize())
       continue
 
+    prev_state_data = state_data
     current_player = state.current_player()
-    action = bots[current_player].step(state)
+    current_round = int(prev_state_data["round"])
+    action = int(bots[current_player].step(state))
+    action_text = state.action_to_string(current_player, action)
+    space_name = extract_space_name(action_text)
+    if space_name is not None:
+      diagnostics[current_player]["field_visits"][space_name] += 1
     for player_id, bot in enumerate(bots):
       if player_id != current_player:
-        bot.inform_action(state, current_player, int(action))
-    state.apply_action(int(action))
+        bot.inform_action(state, current_player, action)
+    state.apply_action(action)
+    state_data = json.loads(state.serialize())
     decision_count += 1
+
+    score_deltas = [
+        next_player["score"] - prev_player["score"]
+        for prev_player, next_player in zip(
+            prev_state_data["players"], state_data["players"]
+        )
+    ]
+    faction_gains = faction_point_gains(prev_state_data, state_data)
+    for player_id, points_gained in enumerate(faction_gains):
+      diagnostics[player_id]["faction_points"] += float(points_gained)
+
+    current_player_diag = diagnostics[current_player]
+    if (not prev_state_data["players"][current_player]["swordmaster"] and
+        state_data["players"][current_player]["swordmaster"] and
+        current_player_diag["swordmaster_round"] is None):
+      current_player_diag["swordmaster_round"] = current_round
+    if (not prev_state_data["players"][current_player]["high_council"] and
+        state_data["players"][current_player]["high_council"] and
+        current_player_diag["high_council_round"] is None):
+      current_player_diag["high_council_round"] = current_round
+
+    intrigue_points = 0.0
+    if (action_text.startswith("PlayPlotIntrigue[") or
+        action_text.startswith("PlayCombatIntrigue[")):
+      intrigue_points = max(
+          0.0, float(score_deltas[current_player] - faction_gains[current_player])
+      )
+      current_player_diag["intrigue_points"] += intrigue_points
+
+    spice_must_flow_points = 0.0
+    if action_text == "BuySpiceMustFlow":
+      spice_must_flow_points = max(
+          0.0, float(score_deltas[current_player] - faction_gains[current_player])
+      )
+      current_player_diag["spice_must_flow_points"] += spice_must_flow_points
+
+    if prev_state_data["phase"] == COMBAT_PHASE:
+      # Whatever positive VP remains during combat after removing faction VP and
+      # direct intrigue VP is conflict reward VP.
+      for player_id, score_delta in enumerate(score_deltas):
+        residual_points = float(score_delta - faction_gains[player_id])
+        if player_id == current_player:
+          residual_points -= intrigue_points
+          residual_points -= spice_must_flow_points
+        if residual_points > 0.0:
+          diagnostics[player_id]["conflict_points"] += residual_points
 
   returns = np.asarray(state.returns(), dtype=np.float32)
   ranks = dune_lib.average_tied_rank_desc(returns)
   first_place = dune_lib.first_place_share(returns)
   # The engine exposes the current Dune round through serialized state. At a
   # terminal state this is the final combat-card round reached by the game.
-  round_count = int(json.loads(state.serialize())["round"])
-  return returns, ranks, first_place, decision_count, round_count
+  round_count = int(state_data["round"])
+  return returns, ranks, first_place, decision_count, round_count, diagnostics
 
 
 def main(argv: list[str]) -> None:
@@ -209,7 +411,12 @@ def main(argv: list[str]) -> None:
     rotated = lineup[rotation:] + lineup[:rotation]
     logging.info("Rotation %d lineup=%s", rotation, rotated)
     for _ in range(FLAGS.games_per_rotation):
-      returns, ranks, first_place, decision_count, round_count = play_game(
+      (returns,
+       ranks,
+       first_place,
+       decision_count,
+       round_count,
+       diagnostics) = play_game(
           game, rotated, bot_factories, rng
       )
       total_games += 1
@@ -217,19 +424,24 @@ def main(argv: list[str]) -> None:
       round_counts.append(round_count)
       for seat, spec in enumerate(rotated):
         label = bot_label(spec)
-        stats = per_bot_stats.setdefault(
-            label,
-            {
-                "games": 0,
-                "return_sum": 0.0,
-                "rank_sum": 0.0,
-                "first_place_share_sum": 0.0,
-            },
-        )
+        stats = per_bot_stats.setdefault(label, new_bot_stats())
         stats["games"] += 1
         stats["return_sum"] += float(returns[seat])
         stats["rank_sum"] += float(ranks[seat])
         stats["first_place_share_sum"] += float(first_place[seat])
+        player_diag = diagnostics[seat]
+        for space_name, count in player_diag["field_visits"].items():
+          stats["field_visit_sum"][space_name] += float(count)
+        stats["conflict_points_sum"] += player_diag["conflict_points"]
+        stats["faction_points_sum"] += player_diag["faction_points"]
+        stats["spice_must_flow_points_sum"] += player_diag["spice_must_flow_points"]
+        stats["intrigue_points_sum"] += player_diag["intrigue_points"]
+        if player_diag["swordmaster_round"] is not None:
+          stats["swordmaster_round_sum"] += float(player_diag["swordmaster_round"])
+          stats["swordmaster_games"] += 1
+        if player_diag["high_council_round"] is not None:
+          stats["high_council_round_sum"] += float(player_diag["high_council_round"])
+          stats["high_council_games"] += 1
 
   elapsed = max(time.perf_counter() - start_time, 1e-9)
   average_rounds_per_game = (
@@ -252,11 +464,37 @@ def main(argv: list[str]) -> None:
   }
   for label, stats in sorted(per_bot_stats.items()):
     games = max(int(stats["games"]), 1)
+    swordmaster_games = int(stats["swordmaster_games"])
+    high_council_games = int(stats["high_council_games"])
     summary["per_bot"][label] = {
         "games": games,
         "average_final_vp": stats["return_sum"] / games,
         "average_rank": stats["rank_sum"] / games,
         "first_place_rate": stats["first_place_share_sum"] / games,
+        "diagnostics": {
+            "average_field_visits": {
+                space: stats["field_visit_sum"][space] / games
+                for space in BOARD_SPACE_NAMES
+            },
+            "average_conflict_vp_gained": stats["conflict_points_sum"] / games,
+            "average_faction_vp_gained": stats["faction_points_sum"] / games,
+            "average_spice_must_flow_vp_gained": (
+                stats["spice_must_flow_points_sum"] / games
+            ),
+            "average_intrigue_vp_gained": stats["intrigue_points_sum"] / games,
+            "games_bought_swordmaster": swordmaster_games,
+            "average_round_bought_swordmaster": (
+                stats["swordmaster_round_sum"] / swordmaster_games
+                if swordmaster_games
+                else None
+            ),
+            "games_took_high_council_seat": high_council_games,
+            "average_round_took_high_council_seat": (
+                stats["high_council_round_sum"] / high_council_games
+                if high_council_games
+                else None
+            ),
+        },
     }
   print(json.dumps(summary, indent=2, sort_keys=True))
 

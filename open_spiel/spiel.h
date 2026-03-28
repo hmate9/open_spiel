@@ -15,6 +15,8 @@
 #ifndef OPEN_SPIEL_SPIEL_H_
 #define OPEN_SPIEL_SPIEL_H_
 
+#include <array>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -24,7 +26,9 @@
 #include <vector>
 
 #include "open_spiel/abseil-cpp/absl/random/bit_gen_ref.h"
+#include "open_spiel/abseil-cpp/absl/hash/hash.h"
 #include "open_spiel/abseil-cpp/absl/strings/str_join.h"
+#include "open_spiel/abseil-cpp/absl/strings/string_view.h"
 #include "open_spiel/abseil-cpp/absl/synchronization/mutex.h"
 #include "open_spiel/abseil-cpp/absl/types/optional.h"
 #include "open_spiel/abseil-cpp/absl/types/span.h"
@@ -347,6 +351,10 @@ class State {
   // This will result in LegalActions() being hidden unless a using directive
   // is added.
   virtual std::vector<Action> LegalActions() const = 0;
+  virtual absl::Span<const Action> LegalActionsView() const {
+    legal_actions_scratch_ = LegalActions();
+    return legal_actions_scratch_;
+  }
 
   // Returns a vector containing 1 for legal actions and 0 for illegal actions.
   // The length is `game.NumDistinctActions()` for player nodes, and
@@ -601,6 +609,25 @@ class State {
   std::string InformationStateString() const {
     return InformationStateString(CurrentPlayer());
   }
+  virtual absl::string_view InformationStateStringView(Player player) const {
+    information_state_string_scratch_ = InformationStateString(player);
+    return information_state_string_scratch_;
+  }
+  absl::string_view InformationStateStringView() const {
+    return InformationStateStringView(CurrentPlayer());
+  }
+  // A 128-bit fingerprint for algorithms that need a compact key for the
+  // information state. The default implementation hashes the canonical string
+  // representation; games can override this to avoid materializing strings in
+  // hot paths.
+  virtual std::array<uint64_t, 2> InformationStateHash(Player player) const {
+    absl::string_view info_state = InformationStateStringView(player);
+    return {absl::HashOf(0x9e3779b97f4a7c15ULL, info_state),
+            absl::HashOf(0xc2b2ae3d27d4eb4fULL, info_state)};
+  }
+  std::array<uint64_t, 2> InformationStateHash() const {
+    return InformationStateHash(CurrentPlayer());
+  }
 
   // Vector form, useful for neural-net function approximation approaches.
   // The size of the vector must match Game::InformationStateShape()
@@ -659,6 +686,21 @@ class State {
   }
   std::string ObservationString() const {
     return ObservationString(CurrentPlayer());
+  }
+  virtual absl::string_view ObservationStringView(Player player) const {
+    observation_string_scratch_ = ObservationString(player);
+    return observation_string_scratch_;
+  }
+  absl::string_view ObservationStringView() const {
+    return ObservationStringView(CurrentPlayer());
+  }
+  virtual std::array<uint64_t, 2> ObservationHash(Player player) const {
+    absl::string_view observation = ObservationStringView(player);
+    return {absl::HashOf(0x243f6a8885a308d3ULL, observation),
+            absl::HashOf(0x13198a2e03707344ULL, observation)};
+  }
+  std::array<uint64_t, 2> ObservationHash() const {
+    return ObservationHash(CurrentPlayer());
   }
 
   // Returns player's of view of the game in a vector form.
@@ -874,6 +916,13 @@ class State {
 
   // Optional json-serialized starting state that the history originates from.
   std::string starting_state_str_;
+
+  // Scratch buffers back the default string-view accessors above. Games with
+  // cached observation / information-state strings can override those methods
+  // to return zero-copy views directly.
+  mutable std::vector<Action> legal_actions_scratch_;
+  mutable std::string information_state_string_scratch_;
+  mutable std::string observation_string_scratch_;
 };
 
 std::ostream& operator<<(std::ostream& stream, const State& state);

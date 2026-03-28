@@ -117,7 +117,16 @@ the dataset format unchanged.
 
 Use `--evaluator_type=rollout` to compare against the old random-rollout
 teacher, or `--evaluator_type=checkpoint --policy_checkpoint=/path/to.pt` to
-run checkpoint-guided Python ISMCTS.
+run checkpoint-guided ISMCTS. When `pyspiel` is built with libtorch support,
+the checkpoint-guided path now defaults to the native C++ backend and exports
+`/path/to.ts.pt` automatically as a TorchScript sidecar when needed.
+
+To enable the native guided backend, build `pyspiel` with libtorch:
+
+```bash
+OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON cmake -S open_spiel -B build-opt -DBUILD_TYPE=Release
+cmake --build build-opt --target pyspiel dune_imperium_test -j4
+```
 
 Measure raw search throughput without writing shards:
 
@@ -139,7 +148,7 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_p
   --epochs=50
 ```
 
-Use a trained checkpoint to guide Python ISMCTS search for the next expert-data
+Use a trained checkpoint to guide ISMCTS search for the next expert-data
 round:
 
 ```bash
@@ -147,12 +156,22 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --output_dir=/tmp/dune_imperium_guided_round_2 \
   --evaluator_type=checkpoint \
   --policy_checkpoint=/tmp/dune_imperium_policy.pt \
+  --guided_backend=auto \
   --device=auto \
   --num_games=1000 \
   --games_per_shard=100 \
   --max_simulations=512 \
   --max_world_samples=16 \
   --guided_child_selection_policy=puct
+```
+
+Export the best validation checkpoint directly as TorchScript during training:
+
+```bash
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+  --dataset_dir=/tmp/dune_imperium_ismcts \
+  --output_path=/tmp/dune_imperium_policy.pt \
+  --torchscript_output_path=/tmp/dune_imperium_policy.ts.pt
 ```
 
 Evaluate any 3-player lineup with seat rotation:
@@ -207,14 +226,11 @@ One practical loop from the repo root is:
 
 The runner above builds `Release`, resumes from the latest completed round under
 `/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
-until interrupted. By default it keeps the bootstrap teacher at 512 simulations
-but drops checkpoint-guided rounds to 64 simulations because the guided search
-currently runs through the Python ISMCTS path and is much slower. It also fans
-self-play out across 4 worker processes by default, and the trainer loads shard
-files recursively from those worker subdirectories. The terminal output is
-centralized at the round level, so you should see progress lines like
-`completed_games=312/1000` instead of per-worker local counters. Common
-overrides:
+until interrupted. It also fans self-play out across 4 worker processes by
+default, and the trainer loads shard files recursively from those worker
+subdirectories. The terminal output is centralized at the round level, so you
+should see progress lines like `completed_games=312/1000` instead of per-worker
+local counters. Common overrides:
 
 ```bash
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \

@@ -16,6 +16,7 @@
 #define OPEN_SPIEL_GAMES_DUNE_IMPERIUM_DUNE_IMPERIUM_H_
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <random>
 #include <string>
@@ -147,14 +148,20 @@ class DuneImperiumState : public State {
   bool IsTerminal() const override;
   std::vector<double> Returns() const override;
   std::string InformationStateString(Player player) const override;
+  absl::string_view InformationStateStringView(Player player) const override;
+  std::array<uint64_t, 2> InformationStateHash(Player player) const override;
   std::string ObservationString(Player player) const override;
+  absl::string_view ObservationStringView(Player player) const override;
+  std::array<uint64_t, 2> ObservationHash(Player player) const override;
   void ObservationTensor(Player player,
                          absl::Span<float> values) const override;
   std::unique_ptr<State> ResampleFromInfostate(
       int player_id, std::function<double()> rng) const override;
   std::unique_ptr<State> Clone() const override;
   std::vector<Action> LegalActions() const override;
+  absl::Span<const Action> LegalActionsView() const override;
   std::string Serialize() const override;
+  std::array<uint64_t, 2> GuidedEvaluatorCacheKey() const;
 
  protected:
   void DoApplyAction(Action action) override;
@@ -213,8 +220,14 @@ class DuneImperiumState : public State {
   mutable std::vector<Action> legal_actions_cache_;
   mutable std::array<bool, kMaxPlayers> observation_cache_valid_{};
   mutable std::array<std::string, kMaxPlayers> observation_cache_{};
+  mutable std::array<bool, kMaxPlayers> observation_hash_cache_valid_{};
+  mutable std::array<std::array<uint64_t, 2>, kMaxPlayers>
+      observation_hash_cache_{};
   mutable std::array<bool, kMaxPlayers> information_state_cache_valid_{};
   mutable std::array<std::string, kMaxPlayers> information_state_cache_{};
+  mutable std::array<bool, kMaxPlayers> information_state_hash_cache_valid_{};
+  mutable std::array<std::array<uint64_t, 2>, kMaxPlayers>
+      information_state_hash_cache_{};
 };
 
 class DuneImperiumGame : public Game {
