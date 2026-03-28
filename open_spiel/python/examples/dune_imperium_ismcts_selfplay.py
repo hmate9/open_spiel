@@ -79,6 +79,12 @@ flags.DEFINE_string(
     "puct",
     "Tree policy for checkpoint-guided Python ISMCTS: puct or uct.",
 )
+flags.DEFINE_float(
+    "progress_seconds",
+    30.0,
+    "Emit time-based progress logs at most once every N seconds. "
+    "Use 0 or a negative value to disable mid-run progress logging.",
+)
 
 
 class DatasetWriter:
@@ -158,6 +164,73 @@ class DatasetWriter:
     return written
 
 
+class ProgressReporter:
+  """Throttles coarse-grained progress logs during long self-play runs."""
+
+  def __init__(self, interval_seconds: float, start_time: float):
+    self._interval_seconds = float(interval_seconds)
+    self._start_time = float(start_time)
+    self._last_log_time = self._start_time
+
+  def _enabled(self) -> bool:
+    return self._interval_seconds > 0.0
+
+  def _should_log(self, now: float) -> bool:
+    return self._enabled() and (now - self._last_log_time) >= self._interval_seconds
+
+  def maybe_log_in_game(
+      self,
+      *,
+      game_id: int,
+      game_decisions: int,
+      completed_games: int,
+      completed_decisions: int,
+      total_returns: np.ndarray,
+  ) -> None:
+    now = time.perf_counter()
+    if not self._should_log(now):
+      return
+    elapsed = max(now - self._start_time, 1e-9)
+    avg_returns = (
+        np.round(total_returns / float(completed_games), 3).tolist()
+        if completed_games > 0
+        else []
+    )
+    logging.info(
+        "In progress: completed_games=%d current_game=%d current_game_decisions=%d "
+        "total_decisions=%d Games/s=%.2f Decisions/s=%.2f Avg returns=%s",
+        completed_games,
+        game_id + 1,
+        game_decisions,
+        completed_decisions + game_decisions,
+        completed_games / elapsed,
+        (completed_decisions + game_decisions) / elapsed,
+        avg_returns,
+    )
+    self._last_log_time = now
+
+  def maybe_log_completed(
+      self,
+      *,
+      total_games: int,
+      total_decisions: int,
+      total_returns: np.ndarray,
+  ) -> None:
+    now = time.perf_counter()
+    if not self._should_log(now):
+      return
+    elapsed = max(now - self._start_time, 1e-9)
+    logging.info(
+        "Games=%d Decisions=%d Games/s=%.2f Decisions/s=%.2f Avg returns=%s",
+        total_games,
+        total_decisions,
+        total_games / elapsed,
+        total_decisions / elapsed,
+        np.round(total_returns / float(total_games), 3).tolist(),
+    )
+    self._last_log_time = now
+
+
 def create_ismcts_bots(
     game: pyspiel.Game,
     seed: int,
@@ -215,6 +288,10 @@ def play_one_game(
     rng: np.random.Generator,
     game_id: int,
     writer: DatasetWriter,
+    progress_reporter: ProgressReporter | None = None,
+    completed_games: int = 0,
+    completed_decisions: int = 0,
+    total_returns: np.ndarray | None = None,
 ) -> tuple[int, np.ndarray]:
   """Runs one self-play game and appends all player decisions."""
   state = game.new_initial_state()
@@ -255,6 +332,14 @@ def play_one_game(
         bot.inform_action(state, current_player, int(action))
     state.apply_action(int(action))
     ply += 1
+    if progress_reporter is not None and total_returns is not None:
+      progress_reporter.maybe_log_in_game(
+          game_id=game_id,
+          game_decisions=ply,
+          completed_games=completed_games,
+          completed_decisions=completed_decisions,
+          total_returns=total_returns,
+      )
 
   returns = np.asarray(state.returns(), dtype=np.float32)
   for decision in decisions:
@@ -331,9 +416,20 @@ def main(argv: list[str]) -> None:
   total_decisions = 0
   total_returns = np.zeros(game.num_players(), dtype=np.float64)
   start_time = time.perf_counter()
+  progress_reporter = ProgressReporter(FLAGS.progress_seconds, start_time)
 
   for game_id in range(FLAGS.num_games):
-    decisions, returns = play_one_game(game, bots, rng, game_id, writer)
+    decisions, returns = play_one_game(
+        game,
+        bots,
+        rng,
+        game_id,
+        writer,
+        progress_reporter=progress_reporter,
+        completed_games=game_id,
+        completed_decisions=total_decisions,
+        total_returns=total_returns,
+    )
     total_decisions += decisions
     total_returns += returns
 
@@ -351,6 +447,12 @@ def main(argv: list[str]) -> None:
           (game_id + 1) / elapsed,
           total_decisions / elapsed,
           np.round(total_returns / float(game_id + 1), 3).tolist(),
+      )
+    else:
+      progress_reporter.maybe_log_completed(
+          total_games=game_id + 1,
+          total_decisions=total_decisions,
+          total_returns=total_returns,
       )
 
   written = writer.flush()

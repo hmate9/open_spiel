@@ -15,14 +15,17 @@ set -euo pipefail
 #   BUILD_DIR=build-opt
 #   SELFPLAY_NUM_GAMES=1000
 #   GAMES_PER_SHARD=100
-#   MAX_SIMULATIONS=512
+#   BOOTSTRAP_MAX_SIMULATIONS=512
+#   GUIDED_MAX_SIMULATIONS=128
 #   MAX_WORLD_SAMPLES=16
 #   BOOTSTRAP_EVALUATOR_TYPE=heuristic
 #   GUIDED_CHILD_SELECTION_POLICY=puct
 #   BATCH_SIZE=1024
 #   EPOCHS=50
 #   DEVICE=auto
+#   SELFPLAY_DEVICE=auto
 #   TRAIN_DEVICE=auto
+#   SELFPLAY_PROGRESS_SECONDS=30
 #   EVAL_GAMES_PER_ROTATION=0
 #   MAX_NEW_ROUNDS=0
 
@@ -101,12 +104,13 @@ run_round() {
         --output_dir="${data_dir}" \
         --evaluator_type=checkpoint \
         --policy_checkpoint="${previous_checkpoint}" \
-        --device="${DEVICE}" \
+        --device="${SELFPLAY_DEVICE}" \
         --num_games="${SELFPLAY_NUM_GAMES}" \
         --games_per_shard="${GAMES_PER_SHARD}" \
-        --max_simulations="${MAX_SIMULATIONS}" \
+        --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
         --max_world_samples="${MAX_WORLD_SAMPLES}" \
         --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}" \
+        --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
         --seed="${round_seed}" \
         2>&1 | tee "${round_dir}/selfplay.log"
   else
@@ -117,9 +121,10 @@ run_round() {
         --evaluator_type="${BOOTSTRAP_EVALUATOR_TYPE}" \
         --num_games="${SELFPLAY_NUM_GAMES}" \
         --games_per_shard="${GAMES_PER_SHARD}" \
-        --max_simulations="${MAX_SIMULATIONS}" \
+        --max_simulations="${BOOTSTRAP_MAX_SIMULATIONS}" \
         --max_world_samples="${MAX_WORLD_SAMPLES}" \
         --rollout_count="${ROLLOUT_COUNT}" \
+        --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
         --seed="${round_seed}" \
         2>&1 | tee "${round_dir}/selfplay.log"
   fi
@@ -159,10 +164,17 @@ cd "${REPO_ROOT}"
 BUILD_DIR="${BUILD_DIR:-build-opt}"
 WORK_ROOT="${WORK_ROOT:-/tmp/dune_expert_iteration}"
 DEVICE="${DEVICE:-auto}"
+SELFPLAY_DEVICE="${SELFPLAY_DEVICE:-${DEVICE}}"
 TRAIN_DEVICE="${TRAIN_DEVICE:-${DEVICE}}"
 SELFPLAY_NUM_GAMES="${SELFPLAY_NUM_GAMES:-1000}"
 GAMES_PER_SHARD="${GAMES_PER_SHARD:-100}"
-MAX_SIMULATIONS="${MAX_SIMULATIONS:-512}"
+if [[ -n "${MAX_SIMULATIONS:-}" ]]; then
+  BOOTSTRAP_MAX_SIMULATIONS="${BOOTSTRAP_MAX_SIMULATIONS:-${MAX_SIMULATIONS}}"
+  GUIDED_MAX_SIMULATIONS="${GUIDED_MAX_SIMULATIONS:-${MAX_SIMULATIONS}}"
+else
+  BOOTSTRAP_MAX_SIMULATIONS="${BOOTSTRAP_MAX_SIMULATIONS:-512}"
+  GUIDED_MAX_SIMULATIONS="${GUIDED_MAX_SIMULATIONS:-128}"
+fi
 MAX_WORLD_SAMPLES="${MAX_WORLD_SAMPLES:-16}"
 BOOTSTRAP_EVALUATOR_TYPE="${BOOTSTRAP_EVALUATOR_TYPE:-heuristic}"
 GUIDED_CHILD_SELECTION_POLICY="${GUIDED_CHILD_SELECTION_POLICY:-puct}"
@@ -173,9 +185,10 @@ SEED_BASE="${SEED_BASE:-20260328}"
 BUILD_JOBS="${BUILD_JOBS:-$(detect_build_jobs)}"
 BUILD_JOBS="${BUILD_JOBS:-4}"
 RUN_TEST_BIN="${RUN_TEST_BIN:-1}"
+SELFPLAY_PROGRESS_SECONDS="${SELFPLAY_PROGRESS_SECONDS:-30}"
 EVAL_GAMES_PER_ROTATION="${EVAL_GAMES_PER_ROTATION:-0}"
 EVAL_ISMCTS_SIMULATIONS="${EVAL_ISMCTS_SIMULATIONS:-512}"
-EVAL_GUIDED_SIMULATIONS="${EVAL_GUIDED_SIMULATIONS:-${MAX_SIMULATIONS}}"
+EVAL_GUIDED_SIMULATIONS="${EVAL_GUIDED_SIMULATIONS:-${GUIDED_MAX_SIMULATIONS}}"
 MAX_NEW_ROUNDS="${MAX_NEW_ROUNDS:-0}"
 
 mkdir -p "${WORK_ROOT}"
