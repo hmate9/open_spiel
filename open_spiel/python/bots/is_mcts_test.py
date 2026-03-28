@@ -84,6 +84,30 @@ class ISMCTSBotTest(absltest.TestCase):
       )
     evaluate_bots.evaluate_bots(game.new_initial_state(), bots, np.random)
 
+  def test_dune_imperium_three_player_heuristic(self):
+    game = pyspiel.load_game(
+        "dune_imperium(players=3,return_mode=final_vp,"
+        "leader_p0=paul-atreides,"
+        "leader_p1=glossu-the-beast-rabban,"
+        "leader_p2=earl-memnon-thorvald)"
+    )
+    bots = []
+    for player_id in range(game.num_players()):
+      evaluator = pyspiel.make_dune_imperium_heuristic_evaluator()
+      bots.append(
+          pyspiel.ISMCTSBot(
+              SEED + player_id,
+              evaluator,
+              5.0,
+              8,
+              4,
+              pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+              False,
+              False,
+          )
+      )
+    evaluate_bots.evaluate_bots(game.new_initial_state(), bots, np.random)
+
 
 if __name__ == "__main__":
   np.random.seed(SEED)

@@ -24,6 +24,11 @@
 #include "open_spiel/spiel.h"
 
 namespace open_spiel {
+
+namespace algorithms {
+class Evaluator;
+}
+
 namespace dune_imperium {
 
 inline constexpr int kMaxPlayers = 4;
@@ -133,7 +138,7 @@ class DuneImperiumGame;
 class DuneImperiumState : public State {
  public:
   explicit DuneImperiumState(std::shared_ptr<const Game> game);
-  DuneImperiumState(const DuneImperiumState&) = default;
+  DuneImperiumState(const DuneImperiumState& other);
 
   Player CurrentPlayer() const override;
   std::string ActionToString(Player player, Action action) const override;
@@ -200,9 +205,16 @@ class DuneImperiumState : public State {
   void ResolveConflict();
   void RecallAndAdvanceRound();
   void MoveToNextCombatPlayer();
+  void InvalidateCachedViews() const;
 
  private:
   std::mt19937 rng_;
+  mutable bool legal_actions_cache_valid_ = false;
+  mutable std::vector<Action> legal_actions_cache_;
+  mutable std::array<bool, kMaxPlayers> observation_cache_valid_{};
+  mutable std::array<std::string, kMaxPlayers> observation_cache_{};
+  mutable std::array<bool, kMaxPlayers> information_state_cache_valid_{};
+  mutable std::array<std::string, kMaxPlayers> information_state_cache_{};
 };
 
 class DuneImperiumGame : public Game {
@@ -236,6 +248,8 @@ class DuneImperiumGame : public Game {
   std::array<int, kMaxPlayers> leader_for_player_{};
   mutable int seed_;
 };
+
+std::shared_ptr<algorithms::Evaluator> MakeDuneImperiumHeuristicEvaluator();
 
 }  // namespace dune_imperium
 }  // namespace open_spiel

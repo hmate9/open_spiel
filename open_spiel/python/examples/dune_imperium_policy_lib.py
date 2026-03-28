@@ -67,6 +67,39 @@ def load_default_game() -> pyspiel.Game:
   return pyspiel.load_game(build_game_string())
 
 
+def create_cpp_ismcts_bot(
+    *,
+    game: pyspiel.Game,
+    player_id: int,
+    seed: int,
+    uct_c: float,
+    max_simulations: int,
+    max_world_samples: int,
+    evaluator_type: str = "heuristic",
+    rollout_count: int = 1,
+) -> pyspiel.Bot:
+  """Builds a C++ ISMCTS bot using one of the supported Dune evaluators."""
+  evaluator_mode = evaluator_type.strip().lower()
+  if evaluator_mode == "heuristic":
+    evaluator = pyspiel.make_dune_imperium_heuristic_evaluator()
+  elif evaluator_mode == "rollout":
+    evaluator = pyspiel.RandomRolloutEvaluator(
+        int(rollout_count), seed + 1000 + player_id
+    )
+  else:
+    raise ValueError(f"Unsupported evaluator_type={evaluator_type!r}.")
+  return pyspiel.ISMCTSBot(
+      seed + player_id,
+      evaluator,
+      uct_c,
+      max_simulations,
+      max_world_samples,
+      pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+      False,
+      False,
+  )
+
+
 def legal_action_mask(state: pyspiel.State) -> np.ndarray:
   """Returns a dense legal-action mask for the current player."""
   mask = np.zeros(state.get_game().num_distinct_actions(), dtype=np.uint8)

@@ -103,6 +103,24 @@ void CheckExpectedTextCoverage() {
   }
 }
 
+void CheckRuntimeMetadata() {
+  const BaseGameManifest& manifest = GetBaseGameManifest();
+  std::map<std::string, const RawCardRecord*> cards_by_name;
+  for (const RawCardRecord& card : manifest.cards) {
+    cards_by_name[card.name] = &card;
+  }
+
+  SPIEL_CHECK_EQ(cards_by_name.at("Diplomacy")->space_group_mask, 0b00001111);
+  SPIEL_CHECK_EQ(cards_by_name.at("Arrakis Liaison")->space_group_mask, 0b01110000);
+  SPIEL_CHECK_EQ(cards_by_name.at("Guild Ambassador")->faction_mask, 0b00000010);
+  SPIEL_CHECK_EQ(cards_by_name.at("Shifting Allegiances")->runtime_effect_flags,
+                 kEffectGainOneInfluence);
+  SPIEL_CHECK_TRUE(cards_by_name.at("Power Play")->special_rule ==
+                   CardSpecialRule::kPowerPlay);
+  SPIEL_CHECK_TRUE(cards_by_name.at("Kwisatz Haderach")->special_rule ==
+                   CardSpecialRule::kKwisatzHaderach);
+}
+
 }  // namespace
 }  // namespace dune_imperium
 }  // namespace open_spiel
@@ -112,5 +130,6 @@ int main(int argc, char** argv) {
   open_spiel::dune_imperium::CheckCoreCardsPresent();
   open_spiel::dune_imperium::CheckRepresentativeCounts();
   open_spiel::dune_imperium::CheckExpectedTextCoverage();
+  open_spiel::dune_imperium::CheckRuntimeMetadata();
   return 0;
 }

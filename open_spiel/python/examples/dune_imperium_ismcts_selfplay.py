@@ -54,6 +54,11 @@ flags.DEFINE_integer(
     "rollout_count", 1, "Number of random rollout evaluations per search leaf."
 )
 flags.DEFINE_string(
+    "evaluator_type",
+    "heuristic",
+    "Leaf evaluator backend: heuristic, rollout, or checkpoint.",
+)
+flags.DEFINE_string(
     "policy_checkpoint",
     "",
     "Optional distilled checkpoint used to guide Python ISMCTS search. "
@@ -161,7 +166,12 @@ def create_ismcts_bots(
     device=None,
 ) -> list[pyspiel.Bot]:
   bots = []
-  if model is not None and metadata is not None and device is not None:
+  evaluator_type = FLAGS.evaluator_type.strip().lower()
+  if evaluator_type == "checkpoint":
+    if model is None or metadata is None or device is None:
+      raise ValueError(
+          "--evaluator_type=checkpoint requires --policy_checkpoint."
+      )
     for player_id in range(dune_lib.DEFAULT_PLAYERS):
       bots.append(
           dune_lib.create_guided_ismcts_bot(
@@ -179,19 +189,21 @@ def create_ismcts_bots(
           )
       )
     return bots
+  if model is not None and metadata is not None and device is not None:
+    logging.warning(
+        "Ignoring --policy_checkpoint because evaluator_type=%s.", evaluator_type
+    )
   for player_id in range(dune_lib.DEFAULT_PLAYERS):
-    evaluator_seed = seed + 1000 + player_id
-    evaluator = pyspiel.RandomRolloutEvaluator(FLAGS.rollout_count, evaluator_seed)
     bots.append(
-        pyspiel.ISMCTSBot(
-            seed + player_id,
-            evaluator,
-            FLAGS.uct_c,
-            FLAGS.max_simulations,
-            FLAGS.max_world_samples,
-            pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
-            False,
-            False,
+        dune_lib.create_cpp_ismcts_bot(
+            game=game,
+            player_id=player_id,
+            seed=seed,
+            uct_c=FLAGS.uct_c,
+            max_simulations=FLAGS.max_simulations,
+            max_world_samples=FLAGS.max_world_samples,
+            evaluator_type=evaluator_type,
+            rollout_count=FLAGS.rollout_count,
         )
     )
   return bots
@@ -263,13 +275,15 @@ def play_one_game(
 
 def main(argv: list[str]) -> None:
   del argv
+  if FLAGS.evaluator_type.strip().lower() == "checkpoint" and not FLAGS.policy_checkpoint:
+    raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
   output_dir = Path(FLAGS.output_dir)
   game_string = dune_lib.build_game_string()
   game = pyspiel.load_game(game_string)
   guided_device = None
   guided_model = None
   guided_metadata = None
-  if FLAGS.policy_checkpoint:
+  if FLAGS.evaluator_type.strip().lower() == "checkpoint":
     guided_device = dune_lib.resolve_device(FLAGS.device)
     guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
         FLAGS.policy_checkpoint, guided_device
@@ -289,17 +303,18 @@ def main(argv: list[str]) -> None:
       "max_simulations": FLAGS.max_simulations,
       "max_world_samples": FLAGS.max_world_samples,
       "rollout_count": FLAGS.rollout_count,
+      "evaluator_type": FLAGS.evaluator_type,
       "seed": FLAGS.seed,
       "num_actions": game.num_distinct_actions(),
       "observation_size": game.observation_tensor_shape()[0],
       "policy_checkpoint": FLAGS.policy_checkpoint,
       "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
       "guided_evaluator_cache_size": FLAGS.evaluator_cache_size,
-      "search_backend": (
-          "python_ismcts_policy_guided"
-          if FLAGS.policy_checkpoint
-          else "cpp_ismcts_random_rollout"
-      ),
+      "search_backend": {
+          "heuristic": "cpp_ismcts_heuristic",
+          "rollout": "cpp_ismcts_random_rollout",
+          "checkpoint": "python_ismcts_policy_guided",
+      }[FLAGS.evaluator_type.strip().lower()],
   }
   (output_dir / "metadata.json").write_text(
       json.dumps(metadata, indent=2, sort_keys=True) + "\n"

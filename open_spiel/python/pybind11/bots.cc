@@ -25,6 +25,7 @@
 #include "open_spiel/algorithms/mcts.h"
 #include "open_spiel/bots/gin_rummy/simple_gin_rummy_bot.h"
 #include "open_spiel/bots/uci/uci_bot.h"
+#include "open_spiel/games/dune_imperium/dune_imperium.h"
 #include "open_spiel/game_parameters.h"
 #include "open_spiel/python/pybind11/pybind11.h"
 #include "open_spiel/spiel.h"
@@ -109,6 +110,9 @@ void init_pyspiel_bots(py::module& m) {
              std::shared_ptr<algorithms::RandomRolloutEvaluator>>(
       m, "RandomRolloutEvaluator")
       .def(py::init<int, int>(), py::arg("n_rollouts"), py::arg("seed"));
+  m.def("make_dune_imperium_heuristic_evaluator",
+        &open_spiel::dune_imperium::MakeDuneImperiumHeuristicEvaluator,
+        "Creates the fast C++ heuristic evaluator for Dune: Imperium.");
 
   py::enum_<algorithms::ChildSelectionPolicy>(m, "ChildSelectionPolicy")
       .value("UCT", algorithms::ChildSelectionPolicy::UCT)

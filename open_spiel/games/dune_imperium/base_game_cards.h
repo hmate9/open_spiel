@@ -32,6 +32,24 @@ enum class CardType : uint8_t {
   kOther = 5,
 };
 
+enum class CardSpecialRule : uint8_t {
+  kNone = 0,
+  kFoldspace = 1,
+  kKwisatzHaderach = 2,
+  kCarryall = 3,
+  kPowerPlay = 4,
+  kAssassinationMission = 5,
+};
+
+enum RuntimeEffectFlags : uint16_t {
+  kEffectNone = 0,
+  kEffectGainOneInfluence = 1 << 0,
+  kEffectEmperorBump = 1 << 1,
+  kEffectSpacingGuildBump = 1 << 2,
+  kEffectBeneGesseritBump = 1 << 3,
+  kEffectFremenBump = 1 << 4,
+};
+
 struct FlatAttribute {
   const char* group;
   const char* name;
@@ -50,6 +68,10 @@ struct RawCardRecord {
   const char* description_text;
   const char* ocr_text;
   const char* image_path;
+  uint8_t faction_mask;
+  uint8_t space_group_mask;
+  uint16_t runtime_effect_flags;
+  CardSpecialRule special_rule;
   int attribute_offset;
   int attribute_count;
 };
@@ -65,6 +87,8 @@ const BaseGameManifest& GetBaseGameManifest();
 // Utility for tests and downstream tooling.
 const char* CardTypeToString(CardType type);
 std::ostream& operator<<(std::ostream& stream, CardType type);
+const char* CardSpecialRuleToString(CardSpecialRule special_rule);
+std::ostream& operator<<(std::ostream& stream, CardSpecialRule special_rule);
 
 }  // namespace dune_imperium
 }  // namespace open_spiel

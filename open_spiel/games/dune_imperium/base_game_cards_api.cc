@@ -56,5 +56,27 @@ std::ostream& operator<<(std::ostream& stream, CardType type) {
   return stream << CardTypeToString(type);
 }
 
+const char* CardSpecialRuleToString(CardSpecialRule special_rule) {
+  switch (special_rule) {
+    case CardSpecialRule::kNone:
+      return "none";
+    case CardSpecialRule::kFoldspace:
+      return "foldspace";
+    case CardSpecialRule::kKwisatzHaderach:
+      return "kwisatz_haderach";
+    case CardSpecialRule::kCarryall:
+      return "carryall";
+    case CardSpecialRule::kPowerPlay:
+      return "power_play";
+    case CardSpecialRule::kAssassinationMission:
+      return "assassination_mission";
+  }
+  return "unknown";
+}
+
+std::ostream& operator<<(std::ostream& stream, CardSpecialRule special_rule) {
+  return stream << CardSpecialRuleToString(special_rule);
+}
+
 }  // namespace dune_imperium
 }  // namespace open_spiel

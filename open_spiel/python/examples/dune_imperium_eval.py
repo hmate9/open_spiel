@@ -35,7 +35,8 @@ flags.DEFINE_string(
     "lineup",
     "random,ismcts:128,ismcts:512",
     "Comma-separated 3-player lineup. Specs: random, ismcts:<sims>, "
-    "student:/path/to/checkpoint.pt, guided:/path/to/checkpoint.pt:<sims>",
+    "rollout_ismcts:<sims>, student:/path/to/checkpoint.pt, "
+    "guided:/path/to/checkpoint.pt:<sims>",
 )
 flags.DEFINE_integer(
     "games_per_rotation",
@@ -71,6 +72,10 @@ def bot_label(spec: str) -> str:
     checkpoint_path, simulations = spec.rsplit(":", 1)
     checkpoint_stem = Path(checkpoint_path.split(":", 1)[1]).stem
     return f"guided:{checkpoint_stem}:{simulations}"
+  if spec.startswith("rollout_ismcts:"):
+    return f"rollout_ismcts_{spec.split(':', 1)[1]}"
+  if spec.startswith("heuristic_ismcts:"):
+    return f"heuristic_ismcts_{spec.split(':', 1)[1]}"
   if spec.startswith("ismcts:"):
     return f"ismcts_{spec.split(':', 1)[1]}"
   return spec
@@ -79,21 +84,32 @@ def bot_label(spec: str) -> str:
 def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
   if spec == "random":
     return lambda player_id, seed: pyspiel.make_uniform_random_bot(player_id, seed)
-  if spec.startswith("ismcts:"):
+  if spec.startswith("rollout_ismcts:"):
     max_simulations = int(spec.split(":", 1)[1])
     def factory(player_id: int, seed: int):
-      evaluator = pyspiel.RandomRolloutEvaluator(
-          FLAGS.rollout_count, seed + 1000 + player_id
+      return dune_lib.create_cpp_ismcts_bot(
+          game=game,
+          player_id=player_id,
+          seed=seed,
+          uct_c=FLAGS.uct_c,
+          max_simulations=max_simulations,
+          max_world_samples=FLAGS.max_world_samples,
+          evaluator_type="rollout",
+          rollout_count=FLAGS.rollout_count,
       )
-      return pyspiel.ISMCTSBot(
-          seed + player_id,
-          evaluator,
-          FLAGS.uct_c,
-          max_simulations,
-          FLAGS.max_world_samples,
-          pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
-          False,
-          False,
+    return factory
+  if spec.startswith("heuristic_ismcts:") or spec.startswith("ismcts:"):
+    max_simulations = int(spec.split(":", 1)[1])
+    def factory(player_id: int, seed: int):
+      return dune_lib.create_cpp_ismcts_bot(
+          game=game,
+          player_id=player_id,
+          seed=seed,
+          uct_c=FLAGS.uct_c,
+          max_simulations=max_simulations,
+          max_world_samples=FLAGS.max_world_samples,
+          evaluator_type="heuristic",
+          rollout_count=FLAGS.rollout_count,
       )
     return factory
   if spec.startswith("student:"):

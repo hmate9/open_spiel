@@ -61,6 +61,50 @@ BASE_COUNT_OVERRIDES = {
     "Spice Hunter": 2,
 }
 
+SPACE_GROUP_BITS = {
+    "Agent icon: Emperor": 1 << 0,
+    "Agent icon: Spacing Guild": 1 << 1,
+    "Agent icon: Bene Gesserit": 1 << 2,
+    "Agent icon: Fremen": 1 << 3,
+    "Agent icon: Landsraad": 1 << 4,
+    "Agent icon: City": 1 << 5,
+    "Agent icon: Spice Trade": 1 << 6,
+}
+
+FACTION_BITS = {
+    "Faction: Emperor": 1 << 0,
+    "Faction: Spacing Guild": 1 << 1,
+    "Faction: Bene Geserit": 1 << 2,
+    "Faction: Bene Gesserit": 1 << 2,
+    "Faction: Fremen": 1 << 3,
+}
+
+RUNTIME_EFFECT_FLAGS = {
+    "Gain one Influence": 1 << 0,
+    "Emperor bump": 1 << 1,
+    "Spacing Guild bump": 1 << 2,
+    "Bene Geserit bump": 1 << 3,
+    "Freman bump": 1 << 4,
+}
+
+MANUAL_SPACE_GROUP_MASKS = {
+    "Diplomacy": ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3)),
+    "Seek Allies": ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3)),
+    "Dune, The Desert Planet": (1 << 6),
+    "Reconnaissance": (1 << 5),
+    "Signet Ring": (1 << 4),
+    "Arrakis Liaison": ((1 << 4) | (1 << 5) | (1 << 6)),
+}
+
+SPECIAL_RULE_ENUMS = {
+    "": "CardSpecialRule::kNone",
+    "Foldspace": "CardSpecialRule::kFoldspace",
+    "Kwisatz Haderach": "CardSpecialRule::kKwisatzHaderach",
+    "Carryall": "CardSpecialRule::kCarryall",
+    "Power Play": "CardSpecialRule::kPowerPlay",
+    "Assassination Mission": "CardSpecialRule::kAssassinationMission",
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class FlatAttribute:
@@ -81,7 +125,29 @@ class NormalizedCard:
     description_text: str
     ocr_text: str
     image_path: str
+    faction_mask: int
+    space_group_mask: int
+    runtime_effect_flags: int
+    special_rule: str
     attributes: tuple[FlatAttribute, ...]
+
+
+def _runtime_metadata(
+    name: str, attributes: tuple[FlatAttribute, ...]
+) -> tuple[int, int, int, str]:
+    faction_mask = 0
+    space_group_mask = 0
+    runtime_effect_flags = 0
+    for attribute in attributes:
+        if attribute.group == "general":
+            faction_mask |= FACTION_BITS.get(attribute.name, 0)
+        if attribute.group == "on_play":
+            space_group_mask |= SPACE_GROUP_BITS.get(attribute.name, 0)
+            runtime_effect_flags |= RUNTIME_EFFECT_FLAGS.get(attribute.name, 0)
+    if not space_group_mask:
+        space_group_mask = MANUAL_SPACE_GROUP_MASKS.get(name, 0)
+    special_rule = name if name in SPECIAL_RULE_ENUMS else ""
+    return faction_mask, space_group_mask, runtime_effect_flags, special_rule
 
 
 def _get_json(url: str) -> Any:
@@ -174,6 +240,9 @@ def _normalize_card(card_stub: dict[str, Any]) -> NormalizedCard:
                 f"Missing base deck count for {card['name']} ({card['type']})."
             )
     base_count = BASE_COUNT_OVERRIDES.get(str(card["name"]), base_count)
+    faction_mask, space_group_mask, runtime_effect_flags, special_rule = (
+        _runtime_metadata(str(card["name"]), tuple(attributes))
+    )
 
     return NormalizedCard(
         source_id=int(card["id"]),
@@ -188,6 +257,10 @@ def _normalize_card(card_stub: dict[str, Any]) -> NormalizedCard:
         description_text=description_text,
         ocr_text=ocr_text,
         image_path=image_path,
+        faction_mask=faction_mask,
+        space_group_mask=space_group_mask,
+        runtime_effect_flags=runtime_effect_flags,
+        special_rule=special_rule,
         attributes=tuple(attributes),
     )
 
@@ -246,6 +319,10 @@ def _write_json(cards: list[NormalizedCard]) -> None:
                 "description_text": card.description_text,
                 "ocr_text": card.ocr_text,
                 "image_path": card.image_path,
+                "faction_mask": card.faction_mask,
+                "space_group_mask": card.space_group_mask,
+                "runtime_effect_flags": card.runtime_effect_flags,
+                "special_rule": card.special_rule,
                 "attributes": [
                     dataclasses.asdict(attribute) for attribute in card.attributes
                 ],
@@ -274,6 +351,10 @@ def _write_cc(cards: list[NormalizedCard]) -> None:
             f"{'nullptr' if not card.description_text else _c_string(card.description_text)}, "
             f"{'nullptr' if not card.ocr_text else _c_string(card.ocr_text)}, "
             f"{_c_string(card.image_path)}, "
+            f"{card.faction_mask}, "
+            f"{card.space_group_mask}, "
+            f"{card.runtime_effect_flags}, "
+            f"{SPECIAL_RULE_ENUMS[card.special_rule]}, "
             f"{offset}, "
             f"{len(card.attributes)}"
             "},"

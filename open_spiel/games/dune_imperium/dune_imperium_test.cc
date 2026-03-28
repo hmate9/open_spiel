@@ -15,10 +15,12 @@
 #include "open_spiel/games/dune_imperium/dune_imperium.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "open_spiel/algorithms/mcts.h"
 #include "open_spiel/abseil-cpp/absl/strings/match.h"
 #include "open_spiel/abseil-cpp/absl/strings/str_cat.h"
 #include "open_spiel/games/dune_imperium/base_game_cards.h"
@@ -74,6 +76,29 @@ void SetupAndSerializationSmokeTest() {
   std::string serialized = dune_state->Serialize();
   std::unique_ptr<State> restored = game->DeserializeState(serialized);
   SPIEL_CHECK_EQ(dune_state->ToString(), restored->ToString());
+}
+
+void HeuristicEvaluatorSmokeTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  std::shared_ptr<algorithms::Evaluator> evaluator =
+      MakeDuneImperiumHeuristicEvaluator();
+  const std::vector<double> values = evaluator->Evaluate(*state);
+  SPIEL_CHECK_EQ(values.size(), game->NumPlayers());
+  for (double value : values) {
+    SPIEL_CHECK_TRUE(std::isfinite(value));
+  }
+  const ActionsAndProbs prior = evaluator->Prior(*state);
+  SPIEL_CHECK_FALSE(prior.empty());
+  double probability_sum = 0.0;
+  for (const auto& [action, probability] : prior) {
+    SPIEL_CHECK_GE(action, 0);
+    SPIEL_CHECK_TRUE(std::isfinite(probability));
+    probability_sum += probability;
+  }
+  SPIEL_CHECK_LT(std::abs(probability_sum - 1.0), 1e-9);
 }
 
 void DispatchEnvoyEnablesFactionSpacesTest() {
@@ -523,6 +548,7 @@ void PaulTopDeckKnowledgeSurvivesResampleTest() {
 
 void BasicDuneImperiumTests() {
   SetupAndSerializationSmokeTest();
+  HeuristicEvaluatorSmokeTest();
   DispatchEnvoyEnablesFactionSpacesTest();
   UrgentMissionRecallsAnAgentTest();
   BypassProtocolAcquiresToDeckTest();

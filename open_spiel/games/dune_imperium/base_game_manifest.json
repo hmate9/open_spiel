@@ -21,6 +21,10 @@
       "description_text": "Sardaukar Legion cost 5 persuasion, has Emperor faction tag. You can send an agent to Emperor or Landsraad locations. Recruit 2 troops. On reveal you gain 1 persuasion and deploy up to three troops from your garrison to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-sardaukar-legion.webp",
+      "faction_mask": 1,
+      "space_group_mask": 17,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -65,6 +69,10 @@
       "description_text": "Dr. Yueh cost 1 persuasion. You can send an agent to City spaces. Draw a card from your deck. On reveal you gain 1 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-dr-yueh.webp",
+      "faction_mask": 0,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -99,6 +107,10 @@
       "description_text": "Assassination Mission cost 1 persuasion. Card has no agent icons and agent box is empty. When this card is trashed: gain 4 solari. On reveal you gain 1 solari and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-assassination-mission.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "Assassination Mission",
       "attributes": [
         {
           "group": "general",
@@ -133,6 +145,10 @@
       "description_text": "Sardaukar Infantry cost 1 persuasion, has Emperor faction tag. Card has no agent icons and agent box is empty. On reveal you gain 1 persuasion and 2 swords.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-sardaukar-infantry.webp",
+      "faction_mask": 1,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -167,6 +183,10 @@
       "description_text": "Bene Gesserit Initiate cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Landsraad, City, or Spice Trade spaces. Draw a card from your deck. On reveal you gain 1 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-bene-gesserit-initiate.webp",
+      "faction_mask": 4,
+      "space_group_mask": 112,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -216,6 +236,10 @@
       "description_text": "Guild Administrator cost 2 persuasion, has Spacing Guild faction tag. You can send an agent to Spacing Guild or Spice Trade spaces. You may trash one card from your hand, discard pile, or in play. On reveal you gain 1 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-guild-administrator.webp",
+      "faction_mask": 0,
+      "space_group_mask": 66,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -255,6 +279,10 @@
       "description_text": "The Voice cost 2 persuasion, has Bene Gesserit faction tag. You can send an agent to City or Spice Trade spaces. Choose any board space. Opponents can't send their next Agents there this round. On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-the-voice.webp",
+      "faction_mask": 4,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -294,6 +322,10 @@
       "description_text": "Scout cost 1 persuasion. You can send an agent to City or Spice Trade spaces. On reveal you gain 1 persuasion, 1 sword and you may retreat up to two of your troops.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-scout.webp",
+      "faction_mask": 0,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -333,6 +365,10 @@
       "description_text": "Imperial Spy cost 2 persuasion, has Emperor faction tag. You can send an agent to Emperor locations. You may trash this card to draw 1 Intrigue. On reveal you gain 1 persuasion and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-imperial-spy.webp",
+      "faction_mask": 1,
+      "space_group_mask": 1,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -377,6 +413,10 @@
       "description_text": "Bene Gesserit Sister cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Bene Gesserit or Landsraad locations. On reveal you gain 2 persuasion or 2 swords.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-bene-gesserit-sister.webp",
+      "faction_mask": 4,
+      "space_group_mask": 20,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -421,6 +461,10 @@
       "description_text": "Missionaria Protectiva cost 1 persuasion, has Bene Gesserit faction tag. You can send an agent to City spaces. If you have another Bene Gesserit card in play gain 1 Influence with any Faction. On reveal you gain 1 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-missionaria-protectiva.webp",
+      "faction_mask": 4,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 1,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -460,6 +504,10 @@
       "description_text": "Spice Hunter cost 2 persuasion, has Fremen faction tag. You can send an agent to Fremen or Spice Trade spaces. On reveal you gain 1 persuasion, 1 sword and if you have Fremen Bond gain 1 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-spice-hunter.webp",
+      "faction_mask": 8,
+      "space_group_mask": 72,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -509,6 +557,10 @@
       "description_text": "Spice Smugglers cost 2 persuasion, has Spacing Guild faction tag. You can send an agent to City spaces. You may pay 2 spice to gain 1 Influence with Spacing Guild faction and 3 solari. On reveal you gain 1 persuasion and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-spice-smugglers.webp",
+      "faction_mask": 2,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 4,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -558,6 +610,10 @@
       "description_text": "Fedaykin Death Commando cost 3 persuasion, has Fremen faction tag. You can send an agent to City or Spice Trade spaces. You may trash one card from your hand, discard pile, or in play. On reveal you gain 1 persuasion and if you have Fremen Bond gain 3 swords.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-fedaykin-death-commando.webp",
+      "faction_mask": 8,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -607,6 +663,10 @@
       "description_text": "Gene Manipulation cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Landsraad or City spaces. You may trash one card from your hand, discard pile, or in play and if you have another Bene Gesserit card in play gain 2 spice. On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-gene-manipulation.webp",
+      "faction_mask": 4,
+      "space_group_mask": 48,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -656,6 +716,10 @@
       "description_text": "Guild Bankers cost 3 persuasion, has Spacing Guild faction tag. You can send an agent to Emperor, Spacing Guild, or Landsraad locations. On reveal The Spice Must Flow costs 3 less persuasion to acquire this turn.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-guild-bankers.webp",
+      "faction_mask": 2,
+      "space_group_mask": 19,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -700,6 +764,10 @@
       "description_text": "CHOAM Directorship cost 8 persuasion. On acquire: gain 1 Influence with Emperor faction, 1 Influence with Spacing Guild faction, 1 Influence with Bene Gesserit faction, and 1 Influence with Fremen faction. Card has no agent icons and agent box is empty. On reveal you gain 3 solari.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-choam-directorship.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -754,6 +822,10 @@
       "description_text": "Crysknife cost 3 persuasion, has Fremen faction tag. You can send an agent to Fremen or Spice Trade spaces. Gain 1 solari. On reveal you gain 1 sword and if you have Fremen Bond gain 1 Influence with Fremen faction.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-crysknife.webp",
+      "faction_mask": 8,
+      "space_group_mask": 72,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -808,6 +880,10 @@
       "description_text": "Chani cost 5 persuasion, has Fremen faction tag. On acquire: gain 1 water. You can send an agent to Fremen, City, or Spice Trade spaces. On reveal you gain 2 persuasion and you may retreat any number of your troops.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-chani.webp",
+      "faction_mask": 8,
+      "space_group_mask": 104,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -862,6 +938,10 @@
       "description_text": "Space Travel cost 3 persuasion, has Spacing Guild faction tag. You can send an agent to Spacing Guild or Spice Trade spaces. Draw 1 card from your deck. On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-space-travel.webp",
+      "faction_mask": 2,
+      "space_group_mask": 2,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -901,6 +981,10 @@
       "description_text": "Duncan Idaho cost 4 persuasion. You can send an agent to City spaces. You may pay 1 water to recruit 1 troop and draw 1 card from your deck. On reveal you gain 1 water and 3 swords.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-duncan-idaho.webp",
+      "faction_mask": 0,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -950,6 +1034,10 @@
       "description_text": "Shifting Allegiances cost 3 persuasion. You can send an agent to Landsraad or Spice Trade spaces. You may lose 1 Influence on any one of the four Factions and pay 2 spice to gain two Influence on any one of the four Factions (When gaining two Influence, you can\u2019t choose two different Factions) On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-shifting-allegiances.webp",
+      "faction_mask": 0,
+      "space_group_mask": 80,
+      "runtime_effect_flags": 1,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -994,6 +1082,10 @@
       "description_text": "Kwisatz Haderach cost 8 persuasion, has Bene Gesserit faction tag. You may play this card to take an Agent turn even if you have no Agents left in your supply, as it lets you send an Agent that is already on a board space. You may send an Agent back to the space that it was just on. If a board space can be used only once per game (High Council, Swordmaster), you can\u2019t use Kwisatz Haderach to send an Agent there more than once. You can\u2019t overcome The Voice and send an Agent to a board space where you can\u2019t send an Agent. If you move an agent away from a space with a Maker icon, and that space remains empty until Phase 4, bonus spice does accumulate there. On reveal card has no reveal effects.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-kwisatz-haderach.webp",
+      "faction_mask": 4,
+      "space_group_mask": 127,
+      "runtime_effect_flags": 0,
+      "special_rule": "Kwisatz Haderach",
       "attributes": [
         {
           "group": "general",
@@ -1063,6 +1155,10 @@
       "description_text": "Sietch Reverend Mother cost 4 persuasion, has Bene Gesserit and Fremen faction tags. You can send an agent to Bene Gesserit or Fremen locations. You may trash one card from your hand, discard pile, or in play. On reveal if you have Fremen Bond: gain 3 persuasion and 1 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-sietch-reverend-mother.webp",
+      "faction_mask": 12,
+      "space_group_mask": 12,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1117,6 +1213,10 @@
       "description_text": "Firm Grip cost 4 persuasion, has Emperor faction tag. You can send an agent to Emperor or Landsraad spaces. You may pay 2 solari to choose one: gain 1 Influence with Spacing Guild, gain 1 Influence with Bene Gesserit, or gain 1 Influence with Fremen. On reveal if you have Emperor Alliance you gain 4 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-form-grip.webp",
+      "faction_mask": 1,
+      "space_group_mask": 17,
+      "runtime_effect_flags": 28,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1171,6 +1271,10 @@
       "description_text": "Smuggler's Thopter cost 4 persuasion, has Spacing Guild faction tag. You can send an agent to Spice Trade spaces. If you have 2 Influence with Spacing Guild faction: draw 2 cards from your deck. On reveal you gain 1 persuasion and 1 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-smuggler-s-thopter.webp",
+      "faction_mask": 2,
+      "space_group_mask": 64,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1215,6 +1319,10 @@
       "description_text": "Carryall cost 5 persuasion. You can send an agent to Spice Trade spaces. Double the base (not bonus) spice you harvest with this Agent. On reveal you gain 1 persuasion and 2 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-carryall.webp",
+      "faction_mask": 0,
+      "space_group_mask": 64,
+      "runtime_effect_flags": 0,
+      "special_rule": "Carryall",
       "attributes": [
         {
           "group": "general",
@@ -1249,6 +1357,10 @@
       "description_text": "Gun Thopter cost 4 persuasion. You can send an agent to City or Spice Trade spaces. Each opponent loses one garrisoned troop. On reveal gain 3 swords and you may deploy a troop from your garrison to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-gun-thopter.webp",
+      "faction_mask": 0,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1293,6 +1405,10 @@
       "description_text": "Guild Ambassador cost 4 persuasion, has Spacing Guild faction tag. You can send an agent to Landsraad spaces. Gain 1 Influence with Spacing Guild or gain 2 spice. On reveal if you have Spacing Guild Alliance you may pay 3 spice to gain 1 victory point.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-guild-ambassador.webp",
+      "faction_mask": 2,
+      "space_group_mask": 16,
+      "runtime_effect_flags": 4,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1342,6 +1458,10 @@
       "description_text": "Test of Humanity cost 3 persuasion, has Bene Gesserit faction tag. You can send an agent to Bene Gesserit, Landsraad, or City spaces. Each opponent chooses: Discard a card or Lose a deployed troop. On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-test-of-humanity.webp",
+      "faction_mask": 4,
+      "space_group_mask": 52,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1386,6 +1506,10 @@
       "description_text": "Fremen Camp cost 4 persuasion, has Fremen faction tag. You can send an agent to Spice Trade spaces. You may pay 2 spice to recruit 3 troops. On reveal you gain 2 persuasion and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-fremen-camp.webp",
+      "faction_mask": 8,
+      "space_group_mask": 64,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1430,6 +1554,10 @@
       "description_text": "Opulence cost 6 persuasion, has Emperor faction tag. You can send an agent to Emperor spaces. Gain 3 solari. On reveal you gain 1 persuasion and you may pay 6 solari to gain 1 victory point.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-opulence.webp",
+      "faction_mask": 1,
+      "space_group_mask": 1,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1474,6 +1602,10 @@
       "description_text": "Lady Jessica cost 7 persuasion, has Bene Gesserit faction tag. On acquire: Gain 1 Influence on any one of the four Factions. You can send an agent to Bene Gesserit, Landsraad, City, or Spice Trade spaces. Draw 2 cards from your deck. On reveal you gain 3 persuasion and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-lady-jessica.webp",
+      "faction_mask": 4,
+      "space_group_mask": 116,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1543,6 +1675,10 @@
       "description_text": "Stilgar cost 5 persuasion, has Fremen faction tag. You can send an agent to Fremen, City, or Spice Trade spaces. Gain 1 water. On reveal you gain 2 persuasion and 3 swords.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-stilgar.webp",
+      "faction_mask": 8,
+      "space_group_mask": 104,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1597,6 +1733,10 @@
       "description_text": "Piter De Vries cost 5 persuasion. You can send an agent to Landsraad or City spaces. Draw 1 Intrigue. On reveal you gain 3 persuasion and 1 sword.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-piter-de-vries.webp",
+      "faction_mask": 0,
+      "space_group_mask": 48,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1641,6 +1781,10 @@
       "description_text": "Gurney Halleck cost 6 persuasion. You can send an agent to City spaces. Recruit 2 troops and draw 1 card from your deck. On reveal you gain 2 persuasion and you may pay 3 solari to recruit 2 troops. You may deploy these troops to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-gurney-halleck.webp",
+      "faction_mask": 0,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1680,6 +1824,10 @@
       "description_text": "Thufir Hawat cost 5 persuasion. You can send an agent to Emperor, Spacing Guild, Bene Gesserit, Fremen, City, or Spice Trade spaces. Draw 1 card from your deck. On reveal you gain 1 persuasion and draw 1 Intrigue.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-thufir-hawat.webp",
+      "faction_mask": 0,
+      "space_group_mask": 111,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1744,6 +1892,10 @@
       "description_text": "Other Memory cost 4 persuasion, has Bene Gesserit faction tag. You can send an agent to City or Spice Trade spaces. Draw 1 card from your deck or Draw a Bene Gesserit card from your discard pile. On reveal you gain 2 persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-other-memory.webp",
+      "faction_mask": 4,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1788,6 +1940,10 @@
       "description_text": "Liet Kynes cost 5 persuasion, has Emperor and Fremen faction tags. On acquire: gain 1 Influence on Emperor faction. You can send an agent to Fremen or City spaces. On reveal you gain 2 persuasion for each Fremen card you have in play (including this one).",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-liet-kynes.webp",
+      "faction_mask": 9,
+      "space_group_mask": 40,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1842,6 +1998,10 @@
       "description_text": "Reverend Mother Mohiam cost 6 persuasion, has Emperor and Bene Gesserit faction tags. You can send an agent to Emperor or Bene Gesserit locations. If you have another Bene Gesserit card in play, each opponent discards two cards. On reveal you gain 2 persuasion and 2 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-reverend-mother-mohiam.webp",
+      "faction_mask": 5,
+      "space_group_mask": 5,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -1891,6 +2051,10 @@
       "description_text": "Power Play cost 5 persuasion. You can send an agent to Emperor, Spacing Guild, Bene Gesserit, or Fremen locations. Gain two Influence instead of one. Trash this card. On reveal: card has no reveal effects.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-power-play.webp",
+      "faction_mask": 0,
+      "space_group_mask": 15,
+      "runtime_effect_flags": 1,
+      "special_rule": "Power Play",
       "attributes": [
         {
           "group": "on_play",
@@ -1935,6 +2099,10 @@
       "description_text": "You may pay 2 solari to gain 1 Influence with any Faction. You may play a Plot Intrigue card any time during one of your Agent or Reveal turns.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-intrigue-bribery.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 1,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -1954,6 +2122,10 @@
       "description_text": "",
       "ocr_text": "Shuffle your discard\n\npile into your deck,\n\nen:\n\na\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-refocus.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -1973,6 +2145,10 @@
       "description_text": "",
       "ocr_text": "COMBAT",
       "image_path": "/images/dune-imperium-intrigue-ambush.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -1992,6 +2168,10 @@
       "description_text": "",
       "ocr_text": "\u00a7 GNI t \u00a7 Fuerst tw.",
       "image_path": "/images/dune-imperium-intrigue-allied-armada.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2011,6 +2191,10 @@
       "description_text": "",
       "ocr_text": "fr\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-favored-subject.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 2,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2030,6 +2214,10 @@
       "description_text": "",
       "ocr_text": "\u2014OR\u2014\n\n\u20182 \u00ae",
       "image_path": "/images/dune-imperium-intrigue-demand-respect.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 1,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2049,6 +2237,10 @@
       "description_text": "",
       "ocr_text": "Look at the top\n\ncard of your deck.\n\nDraw or trash it.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-poison-snooper.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2073,6 +2265,10 @@
       "description_text": "",
       "ocr_text": "PLOT",
       "image_path": "/images/dune-imperium-intrigue-guild-authorization.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 4,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2092,6 +2288,10 @@
       "description_text": "",
       "ocr_text": "CoN Ww UD\n\nsaw~\n\n\\ aint A\n\nthis turn has the\n\nfollowing icons:\n\nAp) I\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-dispatch-an-envoy.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2105,6 +2305,10 @@
       "description_text": "",
       "ocr_text": "Enemy Agents don\u2019t\n\nblock your next Agent\n\nat board spaces\n\nthis turn.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-infiltrate.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2118,6 +2322,10 @@
       "description_text": "",
       "ocr_text": "\u201cas\n\naD\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-know-their-ways.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 16,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2137,6 +2345,10 @@
       "description_text": "",
       "ocr_text": "\u2014OR\u2014\n\nRetreat up to three\n\nof your troops.",
       "image_path": "/images/dune-imperium-intrigue-master-tactician.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2156,6 +2368,10 @@
       "description_text": "",
       "ocr_text": "Vy\n\n= = Se\n\n\u2014OR\u2014\n\n3 Influence (or more)\n\non four Faction tracks:\n\nGG",
       "image_path": "/images/dune-imperium-intrigue-plans-within-plans.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2175,6 +2391,10 @@
       "description_text": "",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-intrigue-private-army.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2194,6 +2414,10 @@
       "description_text": "",
       "ocr_text": "\u00e9p\n\nso\n\nAn opponent of your\n\nchoice loses one troop\n\nin the Conflict and\n\nyou deploy one troop\n\nfrom your supply\n\nto the Conflict.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-double-cross.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2207,6 +2431,10 @@
       "description_text": "",
       "ocr_text": "If you have a seat\n\non the High Council:\n\n2\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-councilor-s-dispensation.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2226,6 +2454,10 @@
       "description_text": "",
       "ocr_text": "The Spice Must Flow\n\nG\n\nIf you have more\n\nThe Spice Must Flow\n\nthan each opponent",
       "image_path": "/images/dune-imperium-intrigue-corner-the-marker.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2245,6 +2477,10 @@
       "description_text": "",
       "ocr_text": "Gain 2 during your\n\nReveal turn this round.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-charisma.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2258,6 +2494,10 @@
       "description_text": "",
       "ocr_text": "T\n\nso\n\nTake the Mentat from\n\nits designated space\n\nin the Landsraad.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-calculated-hire.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2271,6 +2511,10 @@
       "description_text": "",
       "ocr_text": "(7)\n\n@\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-choam-shares.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2290,6 +2534,10 @@
       "description_text": "",
       "ocr_text": "CYS Oo UF IS 3S5.\n\n) -\n\n/ \\\n\nsf\n\nAcquire a card that\n\ncosts \u00a7 or less tothe\n\ntop of your deck.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-bypass-protocol.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2303,6 +2551,10 @@
       "description_text": "",
       "ocr_text": "Gain 1 during your\n\nReveal turn this round\n\nYou May put cards\n\nyou acquire on top\n\nof your deck.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-recruitment-mission.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2316,6 +2568,10 @@
       "description_text": "",
       "ocr_text": "\u00ab92\n\nIf it\u2019s your Reveal turn,\n\nyou may deploy\n\nany of these troops\n\nto the Conflict.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-reinforcements.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2335,6 +2591,10 @@
       "description_text": "",
       "ocr_text": "ee BSECW ww euee\n\n_\n\nyour turn:\n\n_|\n\nYou may pass your turn\n\n(Instead of taking an\n\nAgent or Reveal turn.)\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-bindu-suspension.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2354,6 +2614,10 @@
       "description_text": "",
       "ocr_text": "PLOT",
       "image_path": "/images/dune-imperium-intrigue-secret-of-the-sisterhood.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 8,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2373,6 +2637,10 @@
       "description_text": "",
       "ocr_text": "Deploy any number of\n\nyour garrisoned troops\n\nto the Conflict.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-rapid-mobilization.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2386,6 +2654,10 @@
       "description_text": "",
       "ocr_text": "Lose three of your\n\ntroops in the Conflict\n\n\u00a5v\n\nC",
       "image_path": "/images/dune-imperium-intrigue-staged-incident.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2405,6 +2677,10 @@
       "description_text": "",
       "ocr_text": "\u2018a\n\n\u00a2\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-the-sleeper-must-awaken.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2424,6 +2700,10 @@
       "description_text": "",
       "ocr_text": "\u2014OR\u2014\n\nTe}",
       "image_path": "/images/dune-imperium-intrigue-tiebreaker.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2448,6 +2728,10 @@
       "description_text": "",
       "ocr_text": "When you win a Conflict:\n\n5",
       "image_path": "/images/dune-imperium-intrigue-to-the-victory.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2467,6 +2751,10 @@
       "description_text": "",
       "ocr_text": "\u00e9\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-water-peddlers-union.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2486,6 +2774,10 @@
       "description_text": "",
       "ocr_text": "PLOT",
       "image_path": "/images/dune-imperium-intrigue-windfall.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2505,6 +2797,10 @@
       "description_text": "",
       "ocr_text": "rN \u20181\n\nnoc",
       "image_path": "/images/dune-imperium-intrigue-water-of-life.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "on_play",
@@ -2524,6 +2820,10 @@
       "description_text": "",
       "ocr_text": "Recall one of\n\nyour Agents.\n\nPLOT",
       "image_path": "/images/dune-imperium-intrigue-urgent-mission.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2537,6 +2837,10 @@
       "description_text": "",
       "ocr_text": "wt\n\nhe oe\n\nWA\n\n:.\n\n\u201cTy\n\nC\n\nMASTERSTROKE\n\n~\n\nSCHEME\n\n7~\n\nAt start of game, secretly choose 2\n\nFactions. When you deploy 4+ troops\n\nto the Conflict in a turn, reveal your\n\nQ >\n\nchoices and gain one Influence with each.",
       "image_path": "/images/dune-imperium-leader-baron-vladimir-harkonnen.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2550,6 +2854,10 @@
       "description_text": "",
       "ocr_text": "{ \u2018\n\n/\n\nmpeg 2\n\nPRESCIENCE\n\nDISCIPLINE\n\nYou may look at the top card of\n\nyour deck at any time.",
       "image_path": "/images/dune-imperium-leader-paul-atreides.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2563,6 +2871,10 @@
       "description_text": "",
       "ocr_text": "; a\n\nXd 4\n\n(od tals ad\n\nat\n\nak: io\n\nalee\n\ntae &\n\nad\n\n\"sy ee -\" e=\n\nCa ry\n\nAe -\n\nte.\n\nVe\n\n\\ \\\n\na a\n\nSok\n\nA old\n\n2a\n\nnw lll dy\n\n= a _\n\nae.\n\nan |\n\n<\n\n4\n\nC.\n\n\u201cSPICE ADDICT\n\nHIDDEN RESERVOIR\n\n7s\n\nWhenever you harvest spice,\n\ngain .\n\nless and draw a card\n\nrs\n\nSee",
       "image_path": "/images/dune-imperium-leader-countess-ariana-thorvald.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2576,6 +2888,10 @@
       "description_text": "",
       "ocr_text": "TS\n\n\u2018aie\n\n5\n\n'\n\nwrk\n\n| sl\n\ne\n\n\\\n\nCONNECTIONS\n\nSPICE HOARD\n\nWhen you take a\n\nHigh Council seat",
       "image_path": "/images/dune-imperium-leader-earl-memnon-thorvald.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2589,6 +2905,10 @@
       "description_text": "",
       "ocr_text": "ein\n\nGer r\n\na\n\n\u2018\\\n\npr 40d\n\nSS,\n\ny_\n\n&.\n\n, ae d\n\n7\n\n,\n\nOD\n\nan \\\n\nFAN\n\n\\\\\n\nRUTHLESS NEGOTIATOR\n\nMANUFACTURING\n\nWhenever you pay @ for\n\nthe cost of a board space\n\na\n\nOo\n\nSO",
       "image_path": "/images/dune-imperium-leader-count-ilban-richese.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2602,6 +2922,10 @@
       "description_text": "",
       "ocr_text": "Ny\n\nYet De\n\nNY\n\n4\n\nx\n\nVW\n\nA\n\nWy\n\nU7\n\nC.\n\nEYES EVERYWHERE\n\nMANIPULATE\n\n&\n\nRemove and replace a card in the\n\nEnemy Agents don\u2019t block your\n\nImperium Row. During your Reveal\n\nAgents at\n\nor\n\nboard spaces.\n\nturn this round, you may acquire\n\nthe removed card for \u20181 less.\n\ndf",
       "image_path": "/images/dune-imperium-leader-helena-richese.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2615,6 +2939,10 @@
       "description_text": "",
       "ocr_text": "a\n\n#, ~\n\nbat\n\nwroore\n\nere\n\ndanke\n\ndes\n\nNEE\n\nC\n\nARRAKIS FIEFDOM\n\n& BRUTALITY\n\n\u2014\n\n- op ee\n\nYou start the game with |\n\n\u2122\u201c\n\n~\n\n\u2122\n\nif you have\n\nadditional resources:\n\nat least one Faction Alliance",
       "image_path": "/images/dune-imperium-leader-glossu-the-beast-rabban.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2628,6 +2956,10 @@
       "description_text": "",
       "ocr_text": "\u2018\n\nLANDSRAAD POPULARITY\n\n_~\n\nPRUDENT DIPLOMACY\n\nX\n\n1 \u00bb Gain one Influence with\n\nSending an Agent toa\n\nboard\n\nspace costs you \u20ac) less.\n\na Faction where an opponent\n\nhas more Influence than you",
       "image_path": "/images/dune-imperium-leader-dune-leto-atreides.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -2641,6 +2973,10 @@
       "description_text": "Skirmish rewards (Conflict I) 1st place: 1 Victory Point 2nd place: draw 1 Intrigue and gain 2 solari 3rd place: gain 2 solari",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-skirmish-iiii.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2670,6 +3006,10 @@
       "description_text": "Skirmish rewards (Conflict I) 1st place: 1 Victory Point 2nd place: gain 1 water 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-skirmish-iii.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2699,6 +3039,10 @@
       "description_text": "Skirmish rewards (Conflict I) 1st place: gain 1 Influence with any Faction and gain 1 spice 2nd place: gain 2 spice 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-skirmish-ii.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2723,6 +3067,10 @@
       "description_text": "Skirmish rewards (Conflict I) 1st place: gain 1 Influence with any Faction and gain 2 solari 2nd place: gain 3 solari 3rd place: gain 2 solari",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-skirmish-i.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2747,6 +3095,10 @@
       "description_text": "Desert Power rewards (Conflict II) 1st place: 1 Victory Point and gain 1 water 2nd place: gain 1 water and gain 1 spice 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-desert-power.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2776,6 +3128,10 @@
       "description_text": "Raid Stockpiles rewards (Conflict I) 1st place: draw 1 Intrigue and gain 3 spice 2nd place: gain 2 spice 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-raid-stockpiles.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2800,6 +3156,10 @@
       "description_text": "Cloak and Dagger rewards (Conflict II) 1st place: gain 1 Influence with any Faction and draw 2 Intrigue 2nd place: draw 1 Intrigue and gain 1 spice 3rd place: draw 1 Intrigue or gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-cloak-and-dagger.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2829,6 +3189,10 @@
       "description_text": "Machinations rewards (Conflict II) 1st place: choose two : gain 1 Influence with Emperor, gain 1 Influence with Spacing Guild, gain 1 Influence with Bene Gesserit, or gain 1 Influence with Fremen 2nd place: gain 1 water and gain 2 solari 3rd place: gain 1 water",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-machinations.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2873,6 +3237,10 @@
       "description_text": "Sort Through the Chaos rewards (Conflict II) 1st take the Mentat at the start of the next round, draw 1 Intrigue and gain 2 solari 2nd place: draw 1 Intrigue and gain 2 solari 3rd place: gain 2 solari",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-sort-through-the-chaos.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2897,6 +3265,10 @@
       "description_text": "Terrible Purpose rewards (Conflict II) 1st place: 1 Victory Point and trash one card from your hand, discard pile, or in play 2nd place: gain 1 water and gain 1 spice 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-terrible-purpose.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2931,6 +3303,10 @@
       "description_text": "Guild Bank Raid rewards (Conflict II) 1st place: gain 6 solari 2nd place: gain 4 solari 3rd place: gain 2 solari",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-guild-bank-raid.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2950,6 +3326,10 @@
       "description_text": "Siege of Arrakeen rewards (Conflict II) 1st place: 1 Victory Point and place you Control marker on the flag below Arrakeen 2nd place: gain 4 solari 3rd place: gain 2 solari",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-siege-of-arrakeen.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -2974,6 +3354,10 @@
       "description_text": "Siege of Carthag rewards (Conflict II) 1st place: 1 Victory Point and place your Control marker on the flag below Carthag 2nd place: draw 1 Intrigue and gain 1 spice 3rd place: gain 1 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-siege-of-carthag.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3003,6 +3387,10 @@
       "description_text": "Secure Imperial Basin rewards (Conflict II) 1st place: 1 Victory Point and place your Control marker on the flag below Imperial Basin 2nd place: gain 2 water 3rd place: gain 1 water",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-secure-imperial-basin.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3027,6 +3415,10 @@
       "description_text": "Battle for Imperial Basin rewards (Conflict III) 1st place: 2 Victory Points and place your Control marker on the flag below Imperial Basin 2nd place: gain 5 solari 3rd place: gain 3 solari When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-battle-for-imperial-basin.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3051,6 +3443,10 @@
       "description_text": "Grand Vision rewards (Conflict II) 1st place: gain 2 Influence with any one Faction and draw 1 Intrigue 2nd place: draw 1 Intrigue and gain 3 spice 3rd place: gain 3 spice",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-grand-vision.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3080,6 +3476,10 @@
       "description_text": "Battle for Carthag rewards (Conflict III) 1st place: 2 Victory Points and place your Control marker on the flag below Carthag 2nd place: draw 1 Intrigue and gain 3 spice 3rd place: gain 3 spice When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-battle-for-carthag.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3109,6 +3509,10 @@
       "description_text": "Battle for Arrakeen rewards (Conflict II) 1st place: 2 Victory Points and place your Control marker on the flag below Arrakeen 2nd place: choose two : draw 1 Intrigue, gain 2 spice, or gain 3 solari 3rd place: draw 1 Intrigue and gain 2 solari When a Conflict card is revealed for a space that you already control (even with a dreadnought, you may deploy one troop from your supply to the Conflict.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-conflict-battle-for-arrakeen.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3143,6 +3547,10 @@
       "description_text": "Worm Riders cost 6 persuasion, has Fremen faction tag. You can send an Agent to City or Spice Trade spaces. Gain 2 spice. On reveal if you have 2 Influence with Fremen gain 4 swords and if you have Fremen Alliance gain 2 additional swords",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-worm-riders.webp",
+      "faction_mask": 8,
+      "space_group_mask": 96,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3192,6 +3600,10 @@
       "description_text": "Arrakis Recruiter cost 2 persuasion. You can send an Agent to City spaces. Recruit 1 troop. On reveal gain 1 persuasion and 1 sword",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-imperium-arrakis-recruiter.webp",
+      "faction_mask": 0,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": [
         {
           "group": "general",
@@ -3231,6 +3643,10 @@
       "description_text": "",
       "ocr_text": "bal\n\nie teen el\n\n{\n\nrs\n\n7\u201d\n\nan\n\n-\n\n*,\n\na4\n\nYs\n\n@\n\nite\n\n4a\n\n<2,",
       "image_path": "/images/dune-imperium-other-dune-the-desert-planet.webp",
+      "faction_mask": 0,
+      "space_group_mask": 64,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3244,6 +3660,10 @@
       "description_text": "",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-other-dagger.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3257,6 +3677,10 @@
       "description_text": "",
       "ocr_text": "- fe\n\nVas\n\nws. t\n\n4 7 I\n\n~ a,\n\neae\n\npe \u2014\n\nay ~\u2014 t ->\n\nA\n\n_ wo\n\n: aM\n\ni>\n\nn, Nec\n\nae\n\na\n\nD",
       "image_path": "/images/dune-imperium-other-reconnaissance.webp",
+      "faction_mask": 0,
+      "space_group_mask": 32,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3270,6 +3694,10 @@
       "description_text": "",
       "ocr_text": "*Seyeens SS\n\nwi\n\nat Et\n\ni\n\n= &.\n\n~\n\nct a he\n\n2",
       "image_path": "/images/dune-imperium-other-convincing-argument.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3283,6 +3711,10 @@
       "description_text": "",
       "ocr_text": "<",
       "image_path": "/images/dune-imperium-other-signet-ring.webp",
+      "faction_mask": 0,
+      "space_group_mask": 16,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3296,6 +3728,10 @@
       "description_text": "",
       "ocr_text": "i ve\n\nr)\n\nae\n\nLU",
       "image_path": "/images/dune-imperium-other-seek-allies.webp",
+      "faction_mask": 0,
+      "space_group_mask": 15,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3309,6 +3745,10 @@
       "description_text": "",
       "ocr_text": "0)\n\nJ\n\nPoh\n\n\u2018\n\nae\n\n@>\n\n[\n\nrf",
       "image_path": "/images/dune-imperium-other-diplomacy.webp",
+      "faction_mask": 0,
+      "space_group_mask": 15,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3322,6 +3762,10 @@
       "description_text": "",
       "ocr_text": "a,\n\nae\n\n\u00ab>\n\new,\n\n\u2122\n\nme\n\n| |\n\na\n\nty h\n\nns",
       "image_path": "/images/dune-imperium-other-foldspace.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "Foldspace",
       "attributes": []
     },
     {
@@ -3335,6 +3779,10 @@
       "description_text": "",
       "ocr_text": "{+\n\n<&",
       "image_path": "/images/dune-imperium-other-arrakis-liaison.webp",
+      "faction_mask": 0,
+      "space_group_mask": 112,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3348,6 +3796,10 @@
       "description_text": "",
       "ocr_text": "oe\n\n- &~",
       "image_path": "/images/dune-imperium-other-the-spice-must-flow.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3361,6 +3813,10 @@
       "description_text": "Agent icon: City Combat space Recruit a troop and draw a card. Arrakeen\u2019s controller gains 1 Solari.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-arrakeen.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3374,6 +3830,10 @@
       "description_text": "Agent icon: City Combat space Recruit a troop and draw an Intrigue card. Carthag\u2019s controller gains 1 Solari.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-carthag.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3387,6 +3847,10 @@
       "description_text": "Agent icon: Emperor Cost: 4 spice Gain one Influence with the Emperor. Gain 5 Solari, recruit two troops, and draw an Intrigue card.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-conspire.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3400,6 +3864,10 @@
       "description_text": "Agent icon: Spacing Guild Gain one Influence with the Spacing Guild. Acquire a Foldspace card from the Reserve.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-foldspace.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "Foldspace",
       "attributes": []
     },
     {
@@ -3413,6 +3881,10 @@
       "description_text": "Agent icon: Spice Trade Combat space Cost: 2 water Gain 3 spice, plus any bonus spice accumulated here on the Maker icon.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-the-great-flat.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3426,6 +3898,10 @@
       "description_text": "Agent icon: Landsraad Recruit a troop. During your Reveal turn, gain 1 Persuasion if you have an Agent here.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-hall-of-oratory.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3439,6 +3915,10 @@
       "description_text": "Agent icon: Fremen Combat space Cost: 1 water Gain one Influence with the Fremen. Recruit two troops.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-hardy-warriors.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3452,6 +3932,10 @@
       "description_text": "Agent icon: Spacing Guild Combat space Cost: 6 spice Gain one Influence with the Spacing Guild. Recruit five troops and gain 2 water.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-heighliner.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3465,6 +3949,10 @@
       "description_text": "Agent icon: Landsraad Cost: 4 Solari Recruit four troops.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-rally-troops.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3478,6 +3966,10 @@
       "description_text": "Agent icon: Spice Trade Combat space Gain 1 spice, plus any bonus spice accumulated here on the Maker icon. Imperial Basin\u2019s controller gains 1 spice.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-imperial-basin.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3491,6 +3983,10 @@
       "description_text": "Agent icon: Landsraad Cost: 5 Solari You may send an Agent here only once per game. Place your Councilor token on an unoccupied Council seat (to the right of the space). For the rest of the game, during each of your Reveal turns, gain 2 Persuasion.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-high-council.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3504,6 +4000,10 @@
       "description_text": "Agent icon: Landsraad Cost: 2 Solari Draw a card. If the Mentat is here, take it and place it on your Leader; this round, you may use it as one of your Agents to take an Agent turn. During Phase 5: Recall, return it here.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-mentat.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3517,6 +4017,10 @@
       "description_text": "Agent icon: City Combat space Cost: 2 water Draw three cards.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-research-station.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3530,6 +4034,10 @@
       "description_text": "Agent icon: Bene Gesserit Gain one Influence with the Bene Gesserit. Draw an Intrigue card. Each opponent who has four or more Intrigue cards must give you one of them ( selected at random ).",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-secrets.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3543,6 +4051,10 @@
       "description_text": "Agent icon: Spice Trade Gain 3 Solari.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-secure-contract.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3556,6 +4068,10 @@
       "description_text": "Agent icon: Bene Gesserit Cost: 2 spice Gain one Influence with the Bene Gesserit. Trash one card to draw two cards.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-selective-breeding.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3569,6 +4085,10 @@
       "description_text": "Agent icon: Spice Trade Cost: 2 to 5 spice. Gain the amount of Solari shown based on the cost you paid. You can\u2019t make multiple exchanges on a single turn.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-sell-melange.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3582,6 +4102,10 @@
       "description_text": "Agent icon: City Combat space Requirement : You must have 2 or more Influence with the Fremen. Recruit a troop and gain 1 water.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-sietch-tabr.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3595,6 +4119,10 @@
       "description_text": "Agent icon: Fremen Combat space Gain one Influence with the Fremen. Gain 1 water.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-stillsuits.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3608,6 +4136,10 @@
       "description_text": "Agent icon: Landsraad Cost: 8 Solari You may send an Agent here only once per game. Gain your Swordmaster (your third Agent that was placed next to the board during setup). Place it on your Leader. For the rest of the game (including this round) you have three Agents.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-swordmaster.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3621,6 +4153,10 @@
       "description_text": "Agent icon: Emperor Gain one Influence with the Emperor. Gain 2 Solari.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-wealth.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     },
     {
@@ -3634,6 +4170,10 @@
       "description_text": "Agent icon: Spice Trade Combat space Cost: 1 water Gain 2 spice, plus any bonus spice accumulated here on the Maker icon.",
       "ocr_text": "",
       "image_path": "/images/dune-imperium-location-hagga-basin.webp",
+      "faction_mask": 0,
+      "space_group_mask": 0,
+      "runtime_effect_flags": 0,
+      "special_rule": "",
       "attributes": []
     }
   ]

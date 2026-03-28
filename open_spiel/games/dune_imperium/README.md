@@ -66,8 +66,8 @@ implemented as a rules-complete OpenSpiel module.
 From the repo root:
 
 ```bash
-cmake -S open_spiel -B build
-cmake --build build --target dune_imperium_test -j4
+cmake -S open_spiel -B build -DBUILD_TYPE=Release
+cmake --build build --config Release --target dune_imperium_test -j4
 ./build/games/dune_imperium_test
 ```
 
@@ -100,9 +100,9 @@ dune_imperium(players=3,return_mode=final_vp,leader_p0=paul-atreides,leader_p1=g
 From the repo root:
 
 ```bash
-cmake -S open_spiel -B build
-cmake --build build --target pyspiel dune_imperium_test -j4
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+cmake -S open_spiel -B build-opt -DBUILD_TYPE=Release
+cmake --build build-opt --target pyspiel dune_imperium_test -j4
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
   --output_dir=/tmp/dune_imperium_ismcts \
   --num_games=1000 \
   --games_per_shard=100 \
@@ -110,13 +110,29 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismct
   --max_world_samples=16
 ```
 
-This default command uses the fast C++ ISMCTS bot with a random-rollout leaf
-evaluator. It is the intended bootstrap teacher for the first expert-data round.
+This default command uses the fast C++ ISMCTS bot with the Dune-specific
+heuristic leaf evaluator. It is the intended bootstrap teacher for expert-data
+generation because it is much faster than random-rollout leaves while keeping
+the dataset format unchanged.
+
+Use `--evaluator_type=rollout` to compare against the old random-rollout
+teacher, or `--evaluator_type=checkpoint --policy_checkpoint=/path/to.pt` to
+run checkpoint-guided Python ISMCTS.
+
+Measure raw search throughput without writing shards:
+
+```bash
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_benchmark.py \
+  --num_games=100 \
+  --max_simulations=512 \
+  --max_world_samples=16 \
+  --evaluator_type=heuristic
+```
 
 Train a distilled student policy from the generated shards:
 
 ```bash
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
   --dataset_dir=/tmp/dune_imperium_ismcts \
   --output_path=/tmp/dune_imperium_policy.pt \
   --batch_size=1024 \
@@ -127,8 +143,9 @@ Use a trained checkpoint to guide Python ISMCTS search for the next expert-data
 round:
 
 ```bash
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
   --output_dir=/tmp/dune_imperium_guided_round_2 \
+  --evaluator_type=checkpoint \
   --policy_checkpoint=/tmp/dune_imperium_policy.pt \
   --device=auto \
   --num_games=1000 \
@@ -141,7 +158,7 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismct
 Evaluate any 3-player lineup with seat rotation:
 
 ```bash
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
   --lineup=student:/tmp/dune_imperium_policy.pt,ismcts:128,random \
   --games_per_rotation=100
 ```
@@ -149,7 +166,7 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_eval.
 Evaluate a checkpoint-guided search bot directly:
 
 ```bash
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
   --lineup=guided:/tmp/dune_imperium_policy.pt:512,ismcts:512,student:/tmp/dune_imperium_policy.pt \
   --games_per_rotation=100
 ```
@@ -158,6 +175,7 @@ Bot spec formats for `dune_imperium_eval.py`:
 
 - `random`
 - `ismcts:<simulations>`
+- `rollout_ismcts:<simulations>`
 - `student:/absolute/path/to/checkpoint.pt`
 - `guided:/absolute/path/to/checkpoint.pt:<simulations>`
 
@@ -165,12 +183,29 @@ Bot spec formats for `dune_imperium_eval.py`:
 
 One practical loop from the repo root is:
 
+```bash
+./open_spiel/games/dune_imperium/run_expert_iteration.sh
+```
+
+The runner above builds `Release`, resumes from the latest completed round under
+`/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
+until interrupted. Common overrides:
+
+```bash
+WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \
+MAX_SIMULATIONS=1024 EPOCHS=25 EVAL_GAMES_PER_ROTATION=50 \
+./open_spiel/games/dune_imperium/run_expert_iteration.sh
+```
+
+If you want the manual version instead, it is:
+
 1. Bootstrap expert data with plain ISMCTS:
 
 ```bash
 ROUND1_DATA=/tmp/dune_round_001_ismcts
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
   --output_dir="$ROUND1_DATA" \
+  --evaluator_type=heuristic \
   --num_games=1000 \
   --games_per_shard=100 \
   --max_simulations=512 \
@@ -181,7 +216,7 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismct
 
 ```bash
 ROUND1_CKPT=/tmp/dune_round_001_policy.pt
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
   --dataset_dir="$ROUND1_DATA" \
   --output_path="$ROUND1_CKPT" \
   --batch_size=1024 \
@@ -192,8 +227,9 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_polic
 
 ```bash
 ROUND2_DATA=/tmp/dune_round_002_guided
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
   --output_dir="$ROUND2_DATA" \
+  --evaluator_type=checkpoint \
   --policy_checkpoint="$ROUND1_CKPT" \
   --device=auto \
   --num_games=1000 \
@@ -207,7 +243,7 @@ PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismct
 
 ```bash
 ROUND2_CKPT=/tmp/dune_round_002_policy.pt
-PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
   --dataset_dir="$ROUND2_DATA" \
   --output_path="$ROUND2_CKPT" \
   --batch_size=1024 \
