@@ -14,9 +14,10 @@ set -euo pipefail
 #   WORK_ROOT=/tmp/dune_expert_iteration
 #   BUILD_DIR=build-opt
 #   SELFPLAY_NUM_GAMES=1000
+#   SELFPLAY_WORKERS=4
 #   GAMES_PER_SHARD=100
 #   BOOTSTRAP_MAX_SIMULATIONS=512
-#   GUIDED_MAX_SIMULATIONS=128
+#   GUIDED_MAX_SIMULATIONS=64
 #   MAX_WORLD_SAMPLES=16
 #   BOOTSTRAP_EVALUATOR_TYPE=heuristic
 #   GUIDED_CHILD_SELECTION_POLICY=puct
@@ -81,6 +82,80 @@ configure_release_build() {
   fi
 }
 
+run_selfplay_workers() {
+  local round_dir="$1"
+  local round_seed="$2"
+  shift 2
+  local -a extra_args=("$@")
+  local base_games extra_games next_game_offset
+  local worker_index worker_games worker_seed worker_tag
+  local worker_output_dir worker_log
+  local -a worker_pids=()
+  local worker_count="${SELFPLAY_WORKERS}"
+  local status=0
+
+  if (( worker_count < 1 )); then
+    log "SELFPLAY_WORKERS must be at least 1, got ${worker_count}"
+    return 1
+  fi
+
+  base_games=$((SELFPLAY_NUM_GAMES / worker_count))
+  extra_games=$((SELFPLAY_NUM_GAMES % worker_count))
+  next_game_offset=0
+  : > "${round_dir}/selfplay.log"
+
+  for ((worker_index = 0; worker_index < worker_count; ++worker_index)); do
+    worker_games="${base_games}"
+    if (( worker_index < extra_games )); then
+      worker_games=$((worker_games + 1))
+    fi
+    if (( worker_games == 0 )); then
+      continue
+    fi
+
+    worker_tag="$(printf '%02d' "${worker_index}")"
+    worker_seed=$((round_seed + worker_index * 100003))
+    worker_output_dir="${round_dir}/data/worker_${worker_tag}"
+    worker_log="${round_dir}/selfplay_worker_${worker_tag}.log"
+
+    log "Launching self-play worker ${worker_tag}: games=${worker_games} seed=${worker_seed} device=${SELFPLAY_DEVICE}"
+    printf '[%s] worker=%s games=%d seed=%d game_id_offset=%d output_dir=%s\n' \
+      "$(date '+%Y-%m-%d %H:%M:%S')" \
+      "${worker_tag}" \
+      "${worker_games}" \
+      "${worker_seed}" \
+      "${next_game_offset}" \
+      "${worker_output_dir}" >> "${round_dir}/selfplay.log"
+
+    (
+      set -o pipefail
+      PYTHONPATH="${BUILD_DIR}/python:." \
+        python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+          --output_dir="${worker_output_dir}" \
+          --num_games="${worker_games}" \
+          --game_id_offset="${next_game_offset}" \
+          --games_per_shard="${GAMES_PER_SHARD}" \
+          --max_world_samples="${MAX_WORLD_SAMPLES}" \
+          --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
+          --seed="${worker_seed}" \
+          "${extra_args[@]}" 2>&1 | tee -a "${round_dir}/selfplay.log" "${worker_log}"
+    ) &
+    worker_pids+=("$!")
+    next_game_offset=$((next_game_offset + worker_games))
+  done
+
+  for pid in "${worker_pids[@]}"; do
+    if ! wait "${pid}"; then
+      status=1
+    fi
+  done
+
+  if (( status != 0 )); then
+    log "One or more self-play workers failed"
+    return 1
+  fi
+}
+
 run_round() {
   local round_num="$1"
   local previous_checkpoint="${2:-}"
@@ -99,34 +174,18 @@ run_round() {
 
   if [[ -n "${previous_checkpoint}" ]]; then
     log "Round ${tag}: checkpoint-guided self-play from ${previous_checkpoint}"
-    PYTHONPATH="${BUILD_DIR}/python:." \
-      python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
-        --output_dir="${data_dir}" \
-        --evaluator_type=checkpoint \
-        --policy_checkpoint="${previous_checkpoint}" \
-        --device="${SELFPLAY_DEVICE}" \
-        --num_games="${SELFPLAY_NUM_GAMES}" \
-        --games_per_shard="${GAMES_PER_SHARD}" \
-        --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
-        --max_world_samples="${MAX_WORLD_SAMPLES}" \
-        --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}" \
-        --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
-        --seed="${round_seed}" \
-        2>&1 | tee "${round_dir}/selfplay.log"
+    run_selfplay_workers "${round_dir}" "${round_seed}" \
+      --evaluator_type=checkpoint \
+      --policy_checkpoint="${previous_checkpoint}" \
+      --device="${SELFPLAY_DEVICE}" \
+      --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
+      --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}"
   else
     log "Round ${tag}: bootstrap self-play with ${BOOTSTRAP_EVALUATOR_TYPE} ISMCTS"
-    PYTHONPATH="${BUILD_DIR}/python:." \
-      python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
-        --output_dir="${data_dir}" \
-        --evaluator_type="${BOOTSTRAP_EVALUATOR_TYPE}" \
-        --num_games="${SELFPLAY_NUM_GAMES}" \
-        --games_per_shard="${GAMES_PER_SHARD}" \
-        --max_simulations="${BOOTSTRAP_MAX_SIMULATIONS}" \
-        --max_world_samples="${MAX_WORLD_SAMPLES}" \
-        --rollout_count="${ROLLOUT_COUNT}" \
-        --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
-        --seed="${round_seed}" \
-        2>&1 | tee "${round_dir}/selfplay.log"
+    run_selfplay_workers "${round_dir}" "${round_seed}" \
+      --evaluator_type="${BOOTSTRAP_EVALUATOR_TYPE}" \
+      --max_simulations="${BOOTSTRAP_MAX_SIMULATIONS}" \
+      --rollout_count="${ROLLOUT_COUNT}"
   fi
 
   log "Round ${tag}: training checkpoint ${checkpoint_path}"
@@ -164,7 +223,14 @@ cd "${REPO_ROOT}"
 BUILD_DIR="${BUILD_DIR:-build-opt}"
 WORK_ROOT="${WORK_ROOT:-/tmp/dune_expert_iteration}"
 DEVICE="${DEVICE:-auto}"
-SELFPLAY_DEVICE="${SELFPLAY_DEVICE:-${DEVICE}}"
+SELFPLAY_WORKERS="${SELFPLAY_WORKERS:-4}"
+if [[ -z "${SELFPLAY_DEVICE:-}" ]]; then
+  if (( SELFPLAY_WORKERS > 1 )); then
+    SELFPLAY_DEVICE="cpu"
+  else
+    SELFPLAY_DEVICE="${DEVICE}"
+  fi
+fi
 TRAIN_DEVICE="${TRAIN_DEVICE:-${DEVICE}}"
 SELFPLAY_NUM_GAMES="${SELFPLAY_NUM_GAMES:-1000}"
 GAMES_PER_SHARD="${GAMES_PER_SHARD:-100}"
@@ -173,7 +239,7 @@ if [[ -n "${MAX_SIMULATIONS:-}" ]]; then
   GUIDED_MAX_SIMULATIONS="${GUIDED_MAX_SIMULATIONS:-${MAX_SIMULATIONS}}"
 else
   BOOTSTRAP_MAX_SIMULATIONS="${BOOTSTRAP_MAX_SIMULATIONS:-512}"
-  GUIDED_MAX_SIMULATIONS="${GUIDED_MAX_SIMULATIONS:-128}"
+  GUIDED_MAX_SIMULATIONS="${GUIDED_MAX_SIMULATIONS:-64}"
 fi
 MAX_WORLD_SAMPLES="${MAX_WORLD_SAMPLES:-16}"
 BOOTSTRAP_EVALUATOR_TYPE="${BOOTSTRAP_EVALUATOR_TYPE:-heuristic}"

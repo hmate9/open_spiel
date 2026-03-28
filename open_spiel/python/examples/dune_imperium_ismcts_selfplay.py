@@ -38,6 +38,12 @@ flags.DEFINE_string(
 )
 flags.DEFINE_integer("num_games", 100, "Number of self-play games to generate.")
 flags.DEFINE_integer(
+    "game_id_offset",
+    0,
+    "Value added to each recorded game_id. Useful when multiple self-play "
+    "workers write separate shard directories for the same training round.",
+)
+flags.DEFINE_integer(
     "games_per_shard", 100, "Maximum number of games stored per dataset shard."
 )
 flags.DEFINE_integer("seed", 20260328, "Top-level random seed.")
@@ -390,6 +396,7 @@ def main(argv: list[str]) -> None:
       "rollout_count": FLAGS.rollout_count,
       "evaluator_type": FLAGS.evaluator_type,
       "seed": FLAGS.seed,
+      "game_id_offset": FLAGS.game_id_offset,
       "num_actions": game.num_distinct_actions(),
       "observation_size": game.observation_tensor_shape()[0],
       "policy_checkpoint": FLAGS.policy_checkpoint,
@@ -423,7 +430,7 @@ def main(argv: list[str]) -> None:
         game,
         bots,
         rng,
-        game_id,
+        FLAGS.game_id_offset + game_id,
         writer,
         progress_reporter=progress_reporter,
         completed_games=game_id,

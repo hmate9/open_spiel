@@ -208,19 +208,21 @@ One practical loop from the repo root is:
 The runner above builds `Release`, resumes from the latest completed round under
 `/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
 until interrupted. By default it keeps the bootstrap teacher at 512 simulations
-but drops checkpoint-guided rounds to 128 simulations because the guided search
-currently runs through the Python ISMCTS path and is much slower. Common
-overrides:
+but drops checkpoint-guided rounds to 64 simulations because the guided search
+currently runs through the Python ISMCTS path and is much slower. It also fans
+self-play out across 4 worker processes by default, and the trainer loads shard
+files recursively from those worker subdirectories. Common overrides:
 
 ```bash
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \
-BOOTSTRAP_MAX_SIMULATIONS=512 GUIDED_MAX_SIMULATIONS=128 \
+SELFPLAY_WORKERS=4 SELFPLAY_DEVICE=cpu \
+BOOTSTRAP_MAX_SIMULATIONS=512 GUIDED_MAX_SIMULATIONS=64 \
 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 EVAL_GAMES_PER_ROTATION=50 \
 ./open_spiel/games/dune_imperium/run_expert_iteration.sh
 ```
 
-If you want to force a different inference backend for guided rounds, set
-`SELFPLAY_DEVICE=cpu` or `SELFPLAY_DEVICE=mps`.
+If `SELFPLAY_WORKERS > 1` and you do not set `SELFPLAY_DEVICE`, the runner
+defaults self-play to `cpu` so those workers can scale across cores.
 
 If you want the manual version instead, it is:
 
@@ -259,7 +261,7 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --device=auto \
   --num_games=1000 \
   --games_per_shard=100 \
-  --max_simulations=128 \
+  --max_simulations=64 \
   --max_world_samples=16 \
   --guided_child_selection_policy=puct
 ```

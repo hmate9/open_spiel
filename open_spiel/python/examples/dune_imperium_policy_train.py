@@ -63,7 +63,9 @@ flags.DEFINE_integer(
 
 
 def load_shards(dataset_dir: Path) -> dict[str, np.ndarray]:
-  shard_paths = sorted(dataset_dir.glob("shard_*.npz"))
+  shard_paths = sorted(
+      path for path in dataset_dir.rglob("shard_*.npz") if path.is_file()
+  )
   if not shard_paths:
     raise ValueError(f"No dataset shards found under {dataset_dir}.")
 
