@@ -189,6 +189,7 @@ endif()
 set(PYTHON_TESTS ${PYTHON_TESTS}
   ../integration_tests/api_test.py
   ../integration_tests/playthrough_test.py
+  examples/dune_imperium_web_test.py
   algorithms/action_value_test.py
   algorithms/action_value_vs_best_response_test.py
   algorithms/async_mcts_test.py

@@ -137,6 +137,7 @@ setuptools.setup(
     url="https://github.com/deepmind/open_spiel",
     install_requires=_get_requirements(req_file),
     python_requires=">=3.11",
+    include_package_data=True,
     ext_modules=[CMakeExtension("pyspiel", sourcedir="open_spiel")],
     cmdclass={"build_ext": BuildExt},
     zip_safe=False,

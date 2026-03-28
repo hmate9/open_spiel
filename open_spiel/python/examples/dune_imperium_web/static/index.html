@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dune: Imperium Local Arena</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="masthead">
+        <div>
+          <p class="eyebrow">OpenSpiel Local Arena</p>
+          <h1>Dune: Imperium</h1>
+          <p class="subtitle">
+            A schematic local board for playing the existing simulator against
+            OpenSpiel agents.
+          </p>
+        </div>
+        <div class="hero-chip">
+          <span>3 Players</span>
+          <span>Local Only</span>
+          <span>No Save</span>
+        </div>
+      </header>
+
+      <section class="setup-panel" id="setup-panel">
+        <div class="panel-heading">
+          <h2>New Match</h2>
+          <p>Choose your seat and the two AI opponents.</p>
+        </div>
+        <form id="setup-form" class="setup-grid">
+          <label>
+            <span>Human Seat</span>
+            <select id="human-seat" name="human-seat"></select>
+          </label>
+          <label>
+            <span>Seat 0</span>
+            <select id="seat-0-bot" name="seat-0-bot"></select>
+          </label>
+          <label>
+            <span>Seat 1</span>
+            <select id="seat-1-bot" name="seat-1-bot"></select>
+          </label>
+          <label>
+            <span>Seat 2</span>
+            <select id="seat-2-bot" name="seat-2-bot"></select>
+          </label>
+          <label>
+            <span>Seed</span>
+            <input id="seed" name="seed" type="number" placeholder="Random" />
+          </label>
+          <div class="setup-actions">
+            <button class="primary-button" type="submit">Start Match</button>
+            <button class="secondary-button" id="reset-button" type="button" disabled>
+              Reset Current Match
+            </button>
+          </div>
+        </form>
+        <p class="status-message" id="status-message"></p>
+      </section>
+
+      <main class="game-shell is-hidden" id="game-shell">
+        <section class="status-strip">
+          <div class="status-card">
+            <span>Round</span>
+            <strong id="round-label">-</strong>
+          </div>
+          <div class="status-card">
+            <span>Phase</span>
+            <strong id="phase-label">-</strong>
+          </div>
+          <div class="status-card">
+            <span>Current</span>
+            <strong id="current-player-label">-</strong>
+          </div>
+          <div class="status-card">
+            <span>Prompt</span>
+            <strong id="prompt-label">-</strong>
+          </div>
+        </section>
+
+        <section class="tableau">
+          <div class="topline">
+            <div class="surface conflict-surface">
+              <div class="surface-header">
+                <h2>Conflict</h2>
+              </div>
+              <div id="conflict-card" class="feature-card"></div>
+            </div>
+            <div class="surface row-surface">
+              <div class="surface-header">
+                <h2>Imperium Row</h2>
+                <div id="reserve-strip" class="reserve-strip"></div>
+              </div>
+              <div id="imperium-row" class="card-row"></div>
+            </div>
+          </div>
+
+          <div class="board-and-rail">
+            <section class="surface board-surface">
+              <div class="surface-header">
+                <h2>Board</h2>
+                <div id="alliance-strip" class="alliance-strip"></div>
+              </div>
+              <div id="board-groups" class="board-groups"></div>
+            </section>
+
+            <aside class="surface action-rail">
+              <div class="surface-header">
+                <h2>Decision Rail</h2>
+              </div>
+              <div id="simple-actions" class="action-group"></div>
+              <div id="pending-actions" class="action-group"></div>
+              <div id="fallback-actions" class="action-group"></div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="player-band">
+          <div class="surface">
+            <div class="surface-header">
+              <h2>Players</h2>
+            </div>
+            <div id="player-panels" class="player-panels"></div>
+          </div>
+        </section>
+
+        <section class="bottom-grid">
+          <div class="surface">
+            <div class="surface-header">
+              <h2>Your Hand</h2>
+              <p id="hand-help" class="surface-copy">
+                Select a card, then click a highlighted space.
+              </p>
+            </div>
+            <div id="hand-cards" class="card-row"></div>
+            <div id="intrigue-cards" class="card-row intrigue-row"></div>
+          </div>
+
+          <div class="surface log-surface">
+            <div class="surface-header">
+              <h2>Move Log</h2>
+            </div>
+            <div id="move-log" class="move-log"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="choice-overlay is-hidden" id="choice-overlay" role="dialog" aria-modal="true">
+      <div class="choice-sheet">
+        <div class="surface-header">
+          <h2 id="choice-title">Choose an action</h2>
+          <button class="secondary-button compact-button" id="close-choice" type="button">
+            Close
+          </button>
+        </div>
+        <div id="choice-actions" class="choice-actions"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

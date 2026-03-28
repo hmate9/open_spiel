@@ -179,6 +179,24 @@ Bot spec formats for `dune_imperium_eval.py`:
 - `student:/absolute/path/to/checkpoint.pt`
 - `guided:/absolute/path/to/checkpoint.pt:<simulations>`
 
+## Local web app
+
+There is now a local web UI for playing the simulator against OpenSpiel bots.
+It keeps the existing Dune implementation authoritative and uses the serialized
+state plus legal actions to render a schematic browser board.
+
+From the repo root:
+
+```bash
+python3 -m pip install -r requirements.txt
+PYTHONPATH=build-opt/python:. python3 -m open_spiel.python.examples.dune_imperium_web.app
+```
+
+Then open `http://127.0.0.1:8000`.
+
+For extra setup details, optional checkpoint bot configuration, and the browser
+smoke script, see `open_spiel/python/examples/dune_imperium_web/README.md`.
+
 ## Expert iteration loop
 
 One practical loop from the repo root is:
