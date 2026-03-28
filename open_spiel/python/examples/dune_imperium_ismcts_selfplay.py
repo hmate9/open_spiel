@@ -1,0 +1,358 @@
+# Copyright 2026 DeepMind Technologies Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Generate Dune: Imperium expert data from ISMCTS self-play."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import time
+
+from absl import app
+from absl import flags
+from absl import logging
+import numpy as np
+import pyspiel
+
+from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
+
+
+FLAGS = flags.FLAGS
+
+flags.DEFINE_string(
+    "output_dir",
+    "/tmp/dune_imperium_ismcts",
+    "Directory where compressed dataset shards are written.",
+)
+flags.DEFINE_integer("num_games", 100, "Number of self-play games to generate.")
+flags.DEFINE_integer(
+    "games_per_shard", 100, "Maximum number of games stored per dataset shard."
+)
+flags.DEFINE_integer("seed", 20260328, "Top-level random seed.")
+flags.DEFINE_float("uct_c", 5.0, "UCT exploration constant.")
+flags.DEFINE_integer(
+    "max_simulations", 512, "Number of ISMCTS simulations per decision."
+)
+flags.DEFINE_integer(
+    "max_world_samples",
+    16,
+    "Maximum hidden-state resamples per search. Use -1 for unlimited.",
+)
+flags.DEFINE_integer(
+    "rollout_count", 1, "Number of random rollout evaluations per search leaf."
+)
+flags.DEFINE_string(
+    "policy_checkpoint",
+    "",
+    "Optional distilled checkpoint used to guide Python ISMCTS search. "
+    "Leave empty to use the default C++ random-rollout ISMCTS teacher.",
+)
+flags.DEFINE_string(
+    "device",
+    "auto",
+    "Device used when loading a policy checkpoint for guided search.",
+)
+flags.DEFINE_integer(
+    "evaluator_cache_size",
+    4096,
+    "Maximum number of serialized states cached by the guided evaluator.",
+)
+flags.DEFINE_string(
+    "guided_child_selection_policy",
+    "puct",
+    "Tree policy for checkpoint-guided Python ISMCTS: puct or uct.",
+)
+
+
+class DatasetWriter:
+  """Writes self-play decisions as compressed NumPy shards."""
+
+  def __init__(self, output_dir: Path, num_actions: int, observation_size: int):
+    self._output_dir = output_dir
+    self._num_actions = num_actions
+    self._observation_size = observation_size
+    self._output_dir.mkdir(parents=True, exist_ok=True)
+    self._reset()
+    self._shard_id = 0
+
+  def _reset(self) -> None:
+    self._observations = []
+    self._legal_masks = []
+    self._target_policies = []
+    self._target_values = []
+    self._players = []
+    self._plys = []
+    self._game_ids = []
+    self._seats = []
+    self._actions = []
+    self._returns = []
+
+  def add_record(
+      self,
+      *,
+      observation: np.ndarray,
+      legal_mask: np.ndarray,
+      target_policy: np.ndarray,
+      target_value: float,
+      player: int,
+      ply: int,
+      game_id: int,
+      seat: int,
+      action_taken: int,
+      returns: np.ndarray,
+  ) -> None:
+    self._observations.append(observation.astype(np.float32, copy=False))
+    self._legal_masks.append(legal_mask.astype(np.uint8, copy=False))
+    self._target_policies.append(target_policy.astype(np.float16, copy=False))
+    self._target_values.append(np.float32(target_value))
+    self._players.append(np.int16(player))
+    self._plys.append(np.int16(ply))
+    self._game_ids.append(np.int32(game_id))
+    self._seats.append(np.int8(seat))
+    self._actions.append(np.int16(action_taken))
+    self._returns.append(returns.astype(np.float32, copy=False))
+
+  @property
+  def num_records(self) -> int:
+    return len(self._observations)
+
+  def flush(self) -> int:
+    if not self._observations:
+      return 0
+    shard_path = self._output_dir / f"shard_{self._shard_id:05d}.npz"
+    np.savez_compressed(
+        shard_path,
+        observation=np.stack(self._observations),
+        legal_mask=np.stack(self._legal_masks),
+        target_policy=np.stack(self._target_policies),
+        target_value=np.asarray(self._target_values, dtype=np.float32),
+        player=np.asarray(self._players, dtype=np.int16),
+        ply=np.asarray(self._plys, dtype=np.int16),
+        game_id=np.asarray(self._game_ids, dtype=np.int32),
+        seat=np.asarray(self._seats, dtype=np.int8),
+        action_taken=np.asarray(self._actions, dtype=np.int16),
+        returns=np.stack(self._returns),
+        num_actions=np.asarray([self._num_actions], dtype=np.int32),
+        observation_size=np.asarray([self._observation_size], dtype=np.int32),
+    )
+    written = self.num_records
+    self._shard_id += 1
+    self._reset()
+    return written
+
+
+def create_ismcts_bots(
+    game: pyspiel.Game,
+    seed: int,
+    model: dune_lib.DunePolicyNet | None = None,
+    metadata: dune_lib.CheckpointMetadata | None = None,
+    device=None,
+) -> list[pyspiel.Bot]:
+  bots = []
+  if model is not None and metadata is not None and device is not None:
+    for player_id in range(dune_lib.DEFAULT_PLAYERS):
+      bots.append(
+          dune_lib.create_guided_ismcts_bot(
+              game=game,
+              player_id=player_id,
+              model=model,
+              metadata=metadata,
+              device=device,
+              seed=seed,
+              uct_c=FLAGS.uct_c,
+              max_simulations=FLAGS.max_simulations,
+              max_world_samples=FLAGS.max_world_samples,
+              cache_size=FLAGS.evaluator_cache_size,
+              child_selection_policy=FLAGS.guided_child_selection_policy,
+          )
+      )
+    return bots
+  for player_id in range(dune_lib.DEFAULT_PLAYERS):
+    evaluator_seed = seed + 1000 + player_id
+    evaluator = pyspiel.RandomRolloutEvaluator(FLAGS.rollout_count, evaluator_seed)
+    bots.append(
+        pyspiel.ISMCTSBot(
+            seed + player_id,
+            evaluator,
+            FLAGS.uct_c,
+            FLAGS.max_simulations,
+            FLAGS.max_world_samples,
+            pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+            False,
+            False,
+        )
+    )
+  return bots
+
+
+def play_one_game(
+    game: pyspiel.Game,
+    bots: list[pyspiel.Bot],
+    rng: np.random.Generator,
+    game_id: int,
+    writer: DatasetWriter,
+) -> tuple[int, np.ndarray]:
+  """Runs one self-play game and appends all player decisions."""
+  state = game.new_initial_state()
+  for bot in bots:
+    bot.restart_at(state)
+
+  num_actions = game.num_distinct_actions()
+  decisions = []
+  ply = 0
+
+  while not state.is_terminal():
+    if state.is_chance_node():
+      outcomes, probs = zip(*state.chance_outcomes())
+      action = int(rng.choice(outcomes, p=probs))
+      for bot in bots:
+        bot.inform_action(state, pyspiel.PlayerId.CHANCE, action)
+      state.apply_action(action)
+      continue
+
+    current_player = state.current_player()
+    observation = dune_lib.observation_tensor(state, current_player)
+    legal_mask = dune_lib.legal_action_mask(state)
+    policy, action = bots[current_player].step_with_policy(state)
+    dense_policy = dune_lib.sparse_policy_to_dense(policy, num_actions)
+    decisions.append(
+        {
+            "observation": observation,
+            "legal_mask": legal_mask,
+            "target_policy": dense_policy,
+            "player": current_player,
+            "ply": ply,
+            "seat": current_player,
+            "action_taken": int(action),
+        }
+    )
+    for player_id, bot in enumerate(bots):
+      if player_id != current_player:
+        bot.inform_action(state, current_player, int(action))
+    state.apply_action(int(action))
+    ply += 1
+
+  returns = np.asarray(state.returns(), dtype=np.float32)
+  for decision in decisions:
+    writer.add_record(
+        observation=decision["observation"],
+        legal_mask=decision["legal_mask"],
+        target_policy=decision["target_policy"],
+        target_value=float(returns[decision["player"]]),
+        player=decision["player"],
+        ply=decision["ply"],
+        game_id=game_id,
+        seat=decision["seat"],
+        action_taken=decision["action_taken"],
+        returns=returns,
+    )
+  return ply, returns
+
+
+def main(argv: list[str]) -> None:
+  del argv
+  output_dir = Path(FLAGS.output_dir)
+  game_string = dune_lib.build_game_string()
+  game = pyspiel.load_game(game_string)
+  guided_device = None
+  guided_model = None
+  guided_metadata = None
+  if FLAGS.policy_checkpoint:
+    guided_device = dune_lib.resolve_device(FLAGS.device)
+    guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
+        FLAGS.policy_checkpoint, guided_device
+    )
+  writer = DatasetWriter(
+      output_dir=output_dir,
+      num_actions=game.num_distinct_actions(),
+      observation_size=game.observation_tensor_shape()[0],
+  )
+
+  metadata = {
+      "game_string": game_string,
+      "leader_slugs": list(dune_lib.DEFAULT_LEADER_SLUGS),
+      "players": dune_lib.DEFAULT_PLAYERS,
+      "return_mode": dune_lib.DEFAULT_RETURN_MODE,
+      "uct_c": FLAGS.uct_c,
+      "max_simulations": FLAGS.max_simulations,
+      "max_world_samples": FLAGS.max_world_samples,
+      "rollout_count": FLAGS.rollout_count,
+      "seed": FLAGS.seed,
+      "num_actions": game.num_distinct_actions(),
+      "observation_size": game.observation_tensor_shape()[0],
+      "policy_checkpoint": FLAGS.policy_checkpoint,
+      "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
+      "guided_evaluator_cache_size": FLAGS.evaluator_cache_size,
+      "search_backend": (
+          "python_ismcts_policy_guided"
+          if FLAGS.policy_checkpoint
+          else "cpp_ismcts_random_rollout"
+      ),
+  }
+  (output_dir / "metadata.json").write_text(
+      json.dumps(metadata, indent=2, sort_keys=True) + "\n"
+  )
+
+  rng = np.random.default_rng(FLAGS.seed)
+  bots = create_ismcts_bots(
+      game,
+      FLAGS.seed,
+      model=guided_model,
+      metadata=guided_metadata,
+      device=guided_device,
+  )
+  total_decisions = 0
+  total_returns = np.zeros(game.num_players(), dtype=np.float64)
+  start_time = time.perf_counter()
+
+  for game_id in range(FLAGS.num_games):
+    decisions, returns = play_one_game(game, bots, rng, game_id, writer)
+    total_decisions += decisions
+    total_returns += returns
+
+    if (game_id + 1) % FLAGS.games_per_shard == 0:
+      written = writer.flush()
+      logging.info("Wrote shard %d with %d records", game_id // FLAGS.games_per_shard,
+                   written)
+
+    if (game_id + 1) % max(1, FLAGS.games_per_shard // 2) == 0:
+      elapsed = max(time.perf_counter() - start_time, 1e-9)
+      logging.info(
+          "Games=%d Decisions=%d Games/s=%.2f Decisions/s=%.2f Avg returns=%s",
+          game_id + 1,
+          total_decisions,
+          (game_id + 1) / elapsed,
+          total_decisions / elapsed,
+          np.round(total_returns / float(game_id + 1), 3).tolist(),
+      )
+
+  written = writer.flush()
+  if written:
+    logging.info("Wrote final shard with %d records", written)
+
+  elapsed = max(time.perf_counter() - start_time, 1e-9)
+  summary = {
+      "games": FLAGS.num_games,
+      "decisions": total_decisions,
+      "wall_time_seconds": elapsed,
+      "games_per_second": FLAGS.num_games / elapsed,
+      "decisions_per_second": total_decisions / elapsed,
+      "average_returns": (total_returns / max(FLAGS.num_games, 1)).tolist(),
+  }
+  print(json.dumps(summary, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+  app.run(main)

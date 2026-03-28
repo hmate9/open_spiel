@@ -39,6 +39,8 @@ What is included:
   reveal-time modal effects, conflict rewards, endgame intrigue scoring, and
   official tiebreakers.
 - Reproducible serialization and observation support for large-scale self-play.
+- `ResampleFromInfostate` support for ISMCTS on the 3-player fixed-leader
+  training setup.
 - A generator that downloads the base-game card inventory from
   `https://dunecardshub.com`.
 - OCR extraction for image-only base-game cards whose API payloads do not
@@ -75,6 +77,148 @@ Example parameterized load string:
 dune_imperium(players=4,return_mode=final_vp,leader_p0=paul-atreides,leader_p1=glossu-the-beast-rabban,leader_p2=earl-memnon-thorvald,leader_p3=count-ilban-richese)
 ```
 
+Leader parameters accept three formats:
+
+- Short slugs such as `paul-atreides`
+- Full Dune Cards Hub slugs such as `dune-imperium-paul-atreides`
+- Printed names such as `Paul Atreides`
+
+## ISMCTS pipeline
+
+The checked-in Python examples target the fixed 3-player beginner trio:
+
+- `Paul Atreides`
+- `Glossu "The Beast" Rabban`
+- `Earl Memnon Thorvald`
+
+They use this exact game string:
+
+```text
+dune_imperium(players=3,return_mode=final_vp,leader_p0=paul-atreides,leader_p1=glossu-the-beast-rabban,leader_p2=earl-memnon-thorvald)
+```
+
+From the repo root:
+
+```bash
+cmake -S open_spiel -B build
+cmake --build build --target pyspiel dune_imperium_test -j4
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+  --output_dir=/tmp/dune_imperium_ismcts \
+  --num_games=1000 \
+  --games_per_shard=100 \
+  --max_simulations=512 \
+  --max_world_samples=16
+```
+
+This default command uses the fast C++ ISMCTS bot with a random-rollout leaf
+evaluator. It is the intended bootstrap teacher for the first expert-data round.
+
+Train a distilled student policy from the generated shards:
+
+```bash
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+  --dataset_dir=/tmp/dune_imperium_ismcts \
+  --output_path=/tmp/dune_imperium_policy.pt \
+  --batch_size=1024 \
+  --epochs=50
+```
+
+Use a trained checkpoint to guide Python ISMCTS search for the next expert-data
+round:
+
+```bash
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+  --output_dir=/tmp/dune_imperium_guided_round_2 \
+  --policy_checkpoint=/tmp/dune_imperium_policy.pt \
+  --device=auto \
+  --num_games=1000 \
+  --games_per_shard=100 \
+  --max_simulations=512 \
+  --max_world_samples=16 \
+  --guided_child_selection_policy=puct
+```
+
+Evaluate any 3-player lineup with seat rotation:
+
+```bash
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
+  --lineup=student:/tmp/dune_imperium_policy.pt,ismcts:128,random \
+  --games_per_rotation=100
+```
+
+Evaluate a checkpoint-guided search bot directly:
+
+```bash
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
+  --lineup=guided:/tmp/dune_imperium_policy.pt:512,ismcts:512,student:/tmp/dune_imperium_policy.pt \
+  --games_per_rotation=100
+```
+
+Bot spec formats for `dune_imperium_eval.py`:
+
+- `random`
+- `ismcts:<simulations>`
+- `student:/absolute/path/to/checkpoint.pt`
+- `guided:/absolute/path/to/checkpoint.pt:<simulations>`
+
+## Expert iteration loop
+
+One practical loop from the repo root is:
+
+1. Bootstrap expert data with plain ISMCTS:
+
+```bash
+ROUND1_DATA=/tmp/dune_round_001_ismcts
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+  --output_dir="$ROUND1_DATA" \
+  --num_games=1000 \
+  --games_per_shard=100 \
+  --max_simulations=512 \
+  --max_world_samples=16
+```
+
+2. Train the first checkpoint:
+
+```bash
+ROUND1_CKPT=/tmp/dune_round_001_policy.pt
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+  --dataset_dir="$ROUND1_DATA" \
+  --output_path="$ROUND1_CKPT" \
+  --batch_size=1024 \
+  --epochs=50
+```
+
+3. Regenerate stronger data with checkpoint-guided ISMCTS:
+
+```bash
+ROUND2_DATA=/tmp/dune_round_002_guided
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+  --output_dir="$ROUND2_DATA" \
+  --policy_checkpoint="$ROUND1_CKPT" \
+  --device=auto \
+  --num_games=1000 \
+  --games_per_shard=100 \
+  --max_simulations=512 \
+  --max_world_samples=16 \
+  --guided_child_selection_policy=puct
+```
+
+4. Train the next checkpoint:
+
+```bash
+ROUND2_CKPT=/tmp/dune_round_002_policy.pt
+PYTHONPATH=build/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
+  --dataset_dir="$ROUND2_DATA" \
+  --output_path="$ROUND2_CKPT" \
+  --batch_size=1024 \
+  --epochs=50
+```
+
+5. Repeat step 3 onward with the newest checkpoint.
+
+Use a fresh `--output_dir` each round. The shard writer starts at
+`shard_00000.npz`, so reusing a directory will overwrite older shards.
+
 ## Structure
 
 - `dune_imperium.cc` / `dune_imperium.h`: game registration, state machine,
@@ -85,6 +229,14 @@ dune_imperium(players=4,return_mode=final_vp,leader_p0=paul-atreides,leader_p1=g
 - `base_game_cards.{h,cc}`: generated immutable C++ tables.
 - `base_game_setup.{h,cc}`: helpers for materialized base-game decks and
   leader defaults.
+- `open_spiel/python/examples/dune_imperium_policy_lib.py`: shared model,
+  masking, checkpoint, and bot helpers for the Dune learning pipeline.
+- `open_spiel/python/examples/dune_imperium_ismcts_selfplay.py`: writes
+  compressed ISMCTS expert shards for the fixed 3-player training setup.
+- `open_spiel/python/examples/dune_imperium_policy_train.py`: trains a
+  policy/value network from the self-play shards.
+- `open_spiel/python/examples/dune_imperium_eval.py`: runs seat-rotated
+  3-player evaluation for random, ISMCTS, and distilled student bots.
 - `*_test.cc`: validation for content totals, setup helpers, and the game
   module.
 

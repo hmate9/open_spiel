@@ -50,6 +50,12 @@ std::vector<double> RandomRolloutEvaluator::Evaluate(const State& state) {
         working_state->ApplyAction(SampleAction(outcomes, rng_).first);
       } else {
         std::vector<Action> actions = working_state->LegalActions();
+        if (actions.empty()) {
+          SpielFatalError(absl::StrCat(
+              "RandomRolloutEvaluator reached a non-terminal state with zero "
+              "legal actions.\n",
+              working_state->ToString()));
+        }
         working_state->ApplyAction(
             actions[absl::Uniform(rng_, 0u, actions.size())]);
       }

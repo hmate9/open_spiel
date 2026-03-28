@@ -298,6 +298,30 @@ void CombatDeploymentIsExplicitChoiceTest() {
   SPIEL_CHECK_EQ(dune_state->players_[0].troops_garrison, 5);
 }
 
+void EmptyMandatoryTrashChoiceFallsBackToNoOpTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  dune_state->phase_ = Phase::kCombatIntrigue;
+  dune_state->current_player_ = 0;
+  dune_state->pending_decision_ = PendingDecisionType::kChooseTrashCard;
+  dune_state->pending_continuation_ = PendingContinuation::kNone;
+  dune_state->pending_arg0_ = 0;
+  dune_state->pending_arg1_ = 0;
+  dune_state->players_[0].hand.clear();
+  dune_state->players_[0].discard.clear();
+  dune_state->players_[0].played_agent_cards.clear();
+
+  const std::vector<Action> actions = state->LegalActions();
+  SPIEL_CHECK_EQ(actions.size(), 1);
+  SPIEL_CHECK_EQ(state->ActionToString(state->CurrentPlayer(), actions[0]),
+                 "TrashCard[Skip]");
+  state->ApplyAction(actions[0]);
+  SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kNone);
+}
+
 void HelenaIgnoresOnlyCityAndLandsraadOccupancyTest() {
   std::shared_ptr<const Game> game =
       LoadGame("dune_imperium",
@@ -399,6 +423,104 @@ void ToTheVictoryAutoPlaysForUniqueWinnerTest() {
   SPIEL_CHECK_GE(dune_state->players_[0].spice, 3);
 }
 
+void LeaderParamsAcceptShortSlugsAndNamesTest() {
+  std::shared_ptr<const Game> game = LoadGame(
+      "dune_imperium",
+      {{"leader_p0", GameParameter(std::string("paul-atreides"))},
+       {"leader_p1", GameParameter(std::string(
+                         "dune-imperium-glossu-the-beast-rabban"))},
+       {"leader_p2", GameParameter(std::string("Earl Memnon Thorvald"))}});
+  auto* dune_game = open_spiel::down_cast<const DuneImperiumGame*>(game.get());
+  SPIEL_CHECK_EQ(dune_game->leader_for_player(0),
+                 FindCardIndex("Paul Atreides", CardType::kLeader));
+  SPIEL_CHECK_EQ(dune_game->leader_for_player(1),
+                 FindCardIndex("Glossu \"The Beast\" Rabban",
+                               CardType::kLeader));
+  SPIEL_CHECK_EQ(dune_game->leader_for_player(2),
+                 FindCardIndex("Earl Memnon Thorvald", CardType::kLeader));
+}
+
+void ResamplePreservesInfoStateAndVariesHiddenStateTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  dune_state->phase_ = Phase::kPlayerTurns;
+  dune_state->current_player_ = 1;
+  dune_state->players_[0].hand = {FindCardIndex("Dagger", CardType::kOther),
+                                  FindCardIndex("Diplomacy", CardType::kOther)};
+  dune_state->players_[0].deck = {FindCardIndex("Reconnaissance", CardType::kOther),
+                                  FindCardIndex("Seek Allies", CardType::kOther),
+                                  FindCardIndex("Convincing Argument",
+                                                CardType::kOther)};
+  dune_state->players_[2].hand = {FindCardIndex("Signet Ring", CardType::kOther)};
+  dune_state->players_[2].deck = {FindCardIndex("Dune, The Desert Planet",
+                                                CardType::kOther),
+                                  FindCardIndex("Arrakis Liaison",
+                                                CardType::kOther)};
+  dune_state->players_[0].intrigue = {
+      FindCardIndex("Dispatch an Envoy", CardType::kIntrigue)};
+  dune_state->players_[2].intrigue = {
+      FindCardIndex("Master Tactician", CardType::kIntrigue)};
+  dune_state->intrigue_deck_ = {
+      FindCardIndex("Guild Authorization", CardType::kIntrigue),
+      FindCardIndex("Demand Respect", CardType::kIntrigue)};
+
+  const std::string info_state = state->InformationStateString(1);
+  const std::string observation = state->ObservationString(1);
+  const std::vector<Action> legal_actions = state->LegalActions();
+  std::unique_ptr<State> sampled_low =
+      dune_state->ResampleFromInfostate(1, []() { return 0.0; });
+  std::unique_ptr<State> sampled_high =
+      dune_state->ResampleFromInfostate(1, []() { return 0.999999; });
+  auto* low = open_spiel::down_cast<DuneImperiumState*>(sampled_low.get());
+  auto* high = open_spiel::down_cast<DuneImperiumState*>(sampled_high.get());
+
+  SPIEL_CHECK_EQ(sampled_low->InformationStateString(1), info_state);
+  SPIEL_CHECK_EQ(sampled_high->InformationStateString(1), info_state);
+  SPIEL_CHECK_EQ(sampled_low->ObservationString(1), observation);
+  SPIEL_CHECK_EQ(sampled_high->ObservationString(1), observation);
+  SPIEL_CHECK_EQ(sampled_low->LegalActions(), legal_actions);
+  SPIEL_CHECK_EQ(sampled_high->LegalActions(), legal_actions);
+  SPIEL_CHECK_EQ(low->players_[1].hand, dune_state->players_[1].hand);
+  SPIEL_CHECK_EQ(low->players_[1].intrigue, dune_state->players_[1].intrigue);
+  SPIEL_CHECK_EQ(high->players_[1].hand, dune_state->players_[1].hand);
+  SPIEL_CHECK_EQ(high->players_[1].intrigue, dune_state->players_[1].intrigue);
+
+  const bool hidden_state_changed =
+      low->players_[0].hand != high->players_[0].hand ||
+      low->players_[0].deck != high->players_[0].deck ||
+      low->players_[2].hand != high->players_[2].hand ||
+      low->players_[2].deck != high->players_[2].deck ||
+      low->players_[0].intrigue != high->players_[0].intrigue ||
+      low->players_[2].intrigue != high->players_[2].intrigue ||
+      low->intrigue_deck_ != high->intrigue_deck_ ||
+      low->imperium_deck_ != high->imperium_deck_ ||
+      low->conflict_deck_ != high->conflict_deck_;
+  SPIEL_CHECK_TRUE(hidden_state_changed);
+}
+
+void PaulTopDeckKnowledgeSurvivesResampleTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  dune_state->phase_ = Phase::kPlayerTurns;
+  dune_state->current_player_ = 0;
+  dune_state->players_[0].deck = {FindCardIndex("Dagger", CardType::kOther),
+                                  FindCardIndex("Diplomacy", CardType::kOther),
+                                  FindCardIndex("Reconnaissance",
+                                                CardType::kOther)};
+
+  std::unique_ptr<State> sampled =
+      dune_state->ResampleFromInfostate(0, []() { return 0.0; });
+  auto* sampled_state = open_spiel::down_cast<DuneImperiumState*>(sampled.get());
+  SPIEL_CHECK_EQ(sampled_state->players_[0].deck.back(),
+                 FindCardIndex("Reconnaissance", CardType::kOther));
+}
+
 void BasicDuneImperiumTests() {
   SetupAndSerializationSmokeTest();
   DispatchEnvoyEnablesFactionSpacesTest();
@@ -414,6 +536,10 @@ void BasicDuneImperiumTests() {
   TheVoiceChoosesBlockedSpaceTest();
   SellMelangeChoosesAmountTest();
   CombatDeploymentIsExplicitChoiceTest();
+  EmptyMandatoryTrashChoiceFallsBackToNoOpTest();
+  LeaderParamsAcceptShortSlugsAndNamesTest();
+  ResamplePreservesInfoStateAndVariesHiddenStateTest();
+  PaulTopDeckKnowledgeSurvivesResampleTest();
   testing::LoadGameTest("dune_imperium");
   testing::ChanceOutcomesTest(*LoadGame("dune_imperium"));
   testing::RandomSimTest(*LoadGame("dune_imperium"), 3);

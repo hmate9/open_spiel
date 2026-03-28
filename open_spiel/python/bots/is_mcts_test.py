@@ -60,6 +60,30 @@ class ISMCTSBotTest(absltest.TestCase):
     game = pyspiel.load_game("leduc_poker(players=3)")
     self.ismcts_play_game(game)
 
+  def test_dune_imperium_three_player(self):
+    game = pyspiel.load_game(
+        "dune_imperium(players=3,return_mode=final_vp,"
+        "leader_p0=paul-atreides,"
+        "leader_p1=glossu-the-beast-rabban,"
+        "leader_p2=earl-memnon-thorvald)"
+    )
+    bots = []
+    for player_id in range(game.num_players()):
+      evaluator = pyspiel.RandomRolloutEvaluator(1, SEED + player_id)
+      bots.append(
+          pyspiel.ISMCTSBot(
+              SEED + player_id,
+              evaluator,
+              5.0,
+              8,
+              4,
+              pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+              False,
+              False,
+          )
+      )
+    evaluate_bots.evaluate_bots(game.new_initial_state(), bots, np.random)
+
 
 if __name__ == "__main__":
   np.random.seed(SEED)
