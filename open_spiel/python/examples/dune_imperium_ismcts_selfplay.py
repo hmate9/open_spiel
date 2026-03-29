@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 from concurrent import futures
+from dataclasses import dataclass
 import json
 from pathlib import Path
+import threading
 import time
 
 from absl import app
@@ -151,8 +153,9 @@ class DatasetWriter:
 
   def _reset(self) -> None:
     self._observations = []
-    self._legal_masks = []
-    self._target_policies = []
+    self._target_policy_actions = []
+    self._target_policy_probs = []
+    self._target_policy_lengths = []
     self._target_values = []
     self._players = []
     self._plys = []
@@ -165,8 +168,8 @@ class DatasetWriter:
       self,
       *,
       observation: np.ndarray,
-      legal_mask: np.ndarray,
-      target_policy: np.ndarray,
+      target_policy_actions: np.ndarray,
+      target_policy_probs: np.ndarray,
       target_value: float,
       player: int,
       ply: int,
@@ -176,8 +179,13 @@ class DatasetWriter:
       returns: np.ndarray,
   ) -> None:
     self._observations.append(observation.astype(np.float32, copy=False))
-    self._legal_masks.append(legal_mask.astype(np.uint8, copy=False))
-    self._target_policies.append(target_policy.astype(np.float16, copy=False))
+    self._target_policy_actions.append(
+        target_policy_actions.astype(np.int16, copy=False)
+    )
+    self._target_policy_probs.append(
+        target_policy_probs.astype(np.float16, copy=False)
+    )
+    self._target_policy_lengths.append(np.int16(target_policy_actions.shape[0]))
     self._target_values.append(np.float32(target_value))
     self._players.append(np.int16(player))
     self._plys.append(np.int16(ply))
@@ -190,15 +198,39 @@ class DatasetWriter:
   def num_records(self) -> int:
     return len(self._observations)
 
+  @property
+  def output_dir(self) -> Path:
+    return self._output_dir
+
   def flush(self) -> int:
     if not self._observations:
       return 0
     shard_path = self._output_dir / f"shard_{self._shard_id:05d}.npz"
+    num_records = self.num_records
+    max_policy_width = max(int(length) for length in self._target_policy_lengths)
+    target_policy_actions = np.zeros(
+        (num_records, max_policy_width), dtype=np.int16
+    )
+    target_policy_probs = np.zeros(
+        (num_records, max_policy_width), dtype=np.float16
+    )
+    for row, (actions, probs, length) in enumerate(
+        zip(
+            self._target_policy_actions,
+            self._target_policy_probs,
+            self._target_policy_lengths,
+            strict=True,
+        )
+    ):
+      width = int(length)
+      target_policy_actions[row, :width] = actions
+      target_policy_probs[row, :width] = probs
     np.savez_compressed(
         shard_path,
         observation=np.stack(self._observations),
-        legal_mask=np.stack(self._legal_masks),
-        target_policy=np.stack(self._target_policies),
+        policy_actions=target_policy_actions,
+        policy_probs=target_policy_probs,
+        policy_lengths=np.asarray(self._target_policy_lengths, dtype=np.int16),
         target_value=np.asarray(self._target_values, dtype=np.float32),
         player=np.asarray(self._players, dtype=np.int16),
         ply=np.asarray(self._plys, dtype=np.int16),
@@ -217,6 +249,42 @@ class DatasetWriter:
   def add_game_records(self, records: list[dict[str, object]]) -> None:
     for record in records:
       self.add_record(**record)
+
+
+@dataclass(slots=True)
+class DecisionRecord:
+  """Compact per-decision payload kept in memory until game end."""
+
+  observation: np.ndarray
+  target_policy_actions: np.ndarray
+  target_policy_probs: np.ndarray
+  player: int
+  ply: int
+  seat: int
+  action_taken: int
+
+
+def append_game_records(
+    writer: DatasetWriter,
+    *,
+    decisions: list[DecisionRecord],
+    game_id: int,
+    returns: np.ndarray,
+) -> None:
+  """Appends one game's finalized decisions to a dataset writer."""
+  for decision in decisions:
+    writer.add_record(
+        observation=decision.observation,
+        target_policy_actions=decision.target_policy_actions,
+        target_policy_probs=decision.target_policy_probs,
+        target_value=float(returns[decision.player]),
+        player=decision.player,
+        ply=decision.ply,
+        game_id=game_id,
+        seat=decision.seat,
+        action_taken=decision.action_taken,
+        returns=returns,
+    )
 
 
 class ProgressReporter:
@@ -426,13 +494,12 @@ def collect_game_records(
     completed_games: int = 0,
     completed_decisions: int = 0,
     total_returns: np.ndarray | None = None,
-) -> tuple[int, np.ndarray, list[dict[str, object]]]:
-  """Runs one self-play game and returns the decision records."""
+) -> tuple[int, np.ndarray, list[DecisionRecord]]:
+  """Runs one self-play game and returns finalized decision payloads."""
   state = game.new_initial_state()
   for bot in bots:
     bot.restart_at(state)
 
-  num_actions = game.num_distinct_actions()
   decisions = []
   ply = 0
 
@@ -447,19 +514,18 @@ def collect_game_records(
 
     current_player = state.current_player()
     observation = dune_lib.observation_tensor(state, current_player)
-    legal_mask = dune_lib.legal_action_mask(state)
     policy, action = bots[current_player].step_with_policy(state)
-    dense_policy = dune_lib.sparse_policy_to_dense(policy, num_actions)
+    policy_actions, policy_probs = dune_lib.sparse_policy_arrays(policy)
     decisions.append(
-        {
-            "observation": observation,
-            "legal_mask": legal_mask,
-            "target_policy": dense_policy,
-            "player": current_player,
-            "ply": ply,
-            "seat": current_player,
-            "action_taken": int(action),
-        }
+        DecisionRecord(
+            observation=observation,
+            target_policy_actions=policy_actions,
+            target_policy_probs=policy_probs,
+            player=current_player,
+            ply=ply,
+            seat=current_player,
+            action_taken=int(action),
+        )
     )
     for player_id, bot in enumerate(bots):
       if player_id != current_player:
@@ -474,25 +540,8 @@ def collect_game_records(
           completed_decisions=completed_decisions,
           total_returns=total_returns,
       )
-
   returns = np.asarray(state.returns(), dtype=np.float32)
-  records = []
-  for decision in decisions:
-    records.append(
-        {
-            "observation": decision["observation"],
-            "legal_mask": decision["legal_mask"],
-            "target_policy": decision["target_policy"],
-            "target_value": float(returns[decision["player"]]),
-            "player": decision["player"],
-            "ply": decision["ply"],
-            "game_id": game_id,
-            "seat": decision["seat"],
-            "action_taken": decision["action_taken"],
-            "returns": returns,
-        }
-    )
-  return ply, returns, records
+  return ply, returns, decisions
 
 
 def play_one_game(
@@ -507,7 +556,7 @@ def play_one_game(
     total_returns: np.ndarray | None = None,
 ) -> tuple[int, np.ndarray]:
   """Runs one self-play game and appends all player decisions."""
-  decisions, returns, records = collect_game_records(
+  decision_count, returns, decisions = collect_game_records(
       game,
       bots,
       rng,
@@ -517,8 +566,13 @@ def play_one_game(
       completed_decisions=completed_decisions,
       total_returns=total_returns,
   )
-  writer.add_game_records(records)
-  return decisions, returns
+  append_game_records(
+      writer,
+      decisions=decisions,
+      game_id=game_id,
+      returns=returns,
+  )
+  return decision_count, returns
 
 
 def play_one_game_with_shared_native_evaluator(
@@ -529,7 +583,7 @@ def play_one_game_with_shared_native_evaluator(
     torchscript_path: str,
     seed: int,
     game_id: int,
-) -> tuple[int, np.ndarray, list[dict[str, object]]]:
+) -> tuple[int, np.ndarray, list[DecisionRecord]]:
   """Runs one native guided game using a shared evaluator instance."""
   bots, _, _, _ = create_ismcts_bots(
       game,
@@ -544,6 +598,112 @@ def play_one_game_with_shared_native_evaluator(
       np.random.default_rng(seed),
       game_id,
   )
+
+
+class ConcurrentProgressTracker:
+  """Aggregates worker progress without serializing dataset payloads."""
+
+  def __init__(
+      self,
+      *,
+      num_players: int,
+      progress_reporter: ProgressReporter,
+      progress_state_writer: ProgressStateWriter,
+      start_time: float,
+  ):
+    self._progress_reporter = progress_reporter
+    self._progress_state_writer = progress_state_writer
+    self._start_time = start_time
+    self._lock = threading.Lock()
+    self._completed_games = 0
+    self._total_decisions = 0
+    self._total_returns = np.zeros(num_players, dtype=np.float64)
+
+  def record_completed_game(
+      self,
+      *,
+      decisions: int,
+      returns: np.ndarray,
+  ) -> None:
+    with self._lock:
+      self._completed_games += 1
+      self._total_decisions += decisions
+      self._total_returns += returns
+      self._progress_state_writer.write(
+          completed_games=self._completed_games,
+          total_decisions=self._total_decisions,
+          total_returns=self._total_returns,
+          finished=False,
+      )
+      log_completed_progress(
+          completed_games=self._completed_games,
+          total_decisions=self._total_decisions,
+          total_returns=self._total_returns,
+          start_time=self._start_time,
+          progress_reporter=self._progress_reporter,
+      )
+
+  def totals(self) -> tuple[int, np.ndarray]:
+    with self._lock:
+      return self._total_decisions, self._total_returns.copy()
+
+
+def run_native_guided_selfplay_worker(
+    *,
+    worker_index: int,
+    game: pyspiel.Game,
+    evaluator,
+    guided_device: torch.device,
+    torchscript_path: str,
+    output_dir: Path,
+    game_indices: list[int],
+    progress_tracker: ConcurrentProgressTracker,
+) -> None:
+  """Processes one worker's assigned games while writing local shards."""
+  worker_output_dir = output_dir / f"thread_{worker_index:02d}"
+  writer = DatasetWriter(
+      output_dir=worker_output_dir,
+      num_actions=game.num_distinct_actions(),
+      observation_size=game.observation_tensor_shape()[0],
+  )
+  local_games = 0
+  for game_index in game_indices:
+    seed = FLAGS.seed + game_index * 100003
+    game_id = FLAGS.game_id_offset + game_index
+    decision_count, returns, decisions = play_one_game_with_shared_native_evaluator(
+        game=game,
+        evaluator=evaluator,
+        guided_device=guided_device,
+        torchscript_path=torchscript_path,
+        seed=seed,
+        game_id=game_id,
+    )
+    append_game_records(
+        writer,
+        decisions=decisions,
+        game_id=game_id,
+        returns=returns,
+    )
+    local_games += 1
+    if local_games % FLAGS.games_per_shard == 0:
+      written = writer.flush()
+      logging.info(
+          "Worker %02d wrote shard %d with %d records",
+          worker_index,
+          (local_games // FLAGS.games_per_shard) - 1,
+          written,
+      )
+    progress_tracker.record_completed_game(
+        decisions=decision_count,
+        returns=returns,
+    )
+  written = writer.flush()
+  if written:
+    logging.info(
+        "Worker %02d wrote final shard with %d records",
+        worker_index,
+        written,
+    )
 
 
 def log_completed_progress(
@@ -585,68 +745,36 @@ def run_concurrent_native_guided_selfplay(
 ) -> tuple[int, np.ndarray]:
   """Runs native guided self-play with several in-flight games per process."""
   max_workers = min(max(1, FLAGS.concurrent_games), FLAGS.num_games)
-  total_decisions = 0
-  total_returns = np.zeros(game.num_players(), dtype=np.float64)
-  completed_games = 0
-  next_game_index = 0
+  progress_tracker = ConcurrentProgressTracker(
+      num_players=game.num_players(),
+      progress_reporter=progress_reporter,
+      progress_state_writer=progress_state_writer,
+      start_time=start_time,
+  )
 
   with futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-    pending = {}
-
-    def submit(game_index: int) -> None:
-      seed = FLAGS.seed + game_index * 100003
-      game_id = FLAGS.game_id_offset + game_index
-      future = executor.submit(
-          play_one_game_with_shared_native_evaluator,
-          game=game,
-          evaluator=guided_evaluator,
-          guided_device=guided_device,
-          torchscript_path=torchscript_path,
-          seed=seed,
-          game_id=game_id,
-      )
-      pending[future] = game_index
-
-    while next_game_index < max_workers:
-      submit(next_game_index)
-      next_game_index += 1
-
-    while pending:
-      done, _ = futures.wait(
-          pending, return_when=futures.FIRST_COMPLETED
-      )
-      for future in sorted(done, key=lambda item: pending[item]):
-        pending.pop(future)
-        decisions, returns, records = future.result()
-        writer.add_game_records(records)
-        completed_games += 1
-        total_decisions += decisions
-        total_returns += returns
-        progress_state_writer.write(
-            completed_games=completed_games,
-            total_decisions=total_decisions,
-            total_returns=total_returns,
-            finished=False,
-        )
-        if completed_games % FLAGS.games_per_shard == 0:
-          written = writer.flush()
-          logging.info(
-              "Wrote shard %d with %d records",
-              (completed_games // FLAGS.games_per_shard) - 1,
-              written,
+    worker_futures = []
+    for worker_index in range(max_workers):
+      game_indices = list(range(worker_index, FLAGS.num_games, max_workers))
+      if not game_indices:
+        continue
+      worker_futures.append(
+          executor.submit(
+              run_native_guided_selfplay_worker,
+              worker_index=worker_index,
+              game=game,
+              evaluator=guided_evaluator,
+              guided_device=guided_device,
+              torchscript_path=torchscript_path,
+              output_dir=writer.output_dir,
+              game_indices=game_indices,
+              progress_tracker=progress_tracker,
           )
-        log_completed_progress(
-            completed_games=completed_games,
-            total_decisions=total_decisions,
-            total_returns=total_returns,
-            start_time=start_time,
-            progress_reporter=progress_reporter,
-        )
-        if next_game_index < FLAGS.num_games:
-          submit(next_game_index)
-          next_game_index += 1
+      )
+    for future in futures.as_completed(worker_futures):
+      future.result()
 
-  return total_decisions, total_returns
+  return progress_tracker.totals()
 
 
 def main(argv: list[str]) -> None:

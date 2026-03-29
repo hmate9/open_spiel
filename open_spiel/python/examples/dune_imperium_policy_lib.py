@@ -154,6 +154,22 @@ def sparse_policy_to_dense(
   return dense
 
 
+def sparse_policy_arrays(
+    policy: Sequence[tuple[int, float]],
+    *,
+    action_dtype=np.int16,
+    prob_dtype=np.float16,
+) -> tuple[np.ndarray, np.ndarray]:
+  """Returns compact action/probability arrays for a sparse policy list."""
+  length = len(policy)
+  actions = np.empty(length, dtype=action_dtype)
+  probs = np.empty(length, dtype=prob_dtype)
+  for index, (action, prob) in enumerate(policy):
+    actions[index] = int(action)
+    probs[index] = float(prob)
+  return actions, probs
+
+
 def observation_tensor(state: pyspiel.State, player: int) -> np.ndarray:
   return np.asarray(state.observation_tensor(player), dtype=np.float32)
 

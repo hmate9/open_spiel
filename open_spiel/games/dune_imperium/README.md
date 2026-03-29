@@ -180,6 +180,11 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_p
   --epochs=50
 ```
 
+The self-play writer now stores sparse legal-action targets instead of dense
+`4096`-wide policy and mask tensors in every example. The training entrypoint
+consumes that sparse format directly, which reduces shard size and speeds later
+rounds without changing the policy loss.
+
 Use a trained checkpoint to guide ISMCTS search for the next expert-data
 round:
 
@@ -194,9 +199,10 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --games_per_shard=100 \
   --max_simulations=512 \
   --max_world_samples=16 \
-  --guided_batch_size=4 \
+  --guided_batch_size=8 \
   --guided_threads=1 \
-  --concurrent_games=10 \
+  --guided_cache_shards=16 \
+  --concurrent_games=12 \
   --guided_child_selection_policy=puct
 ```
 
@@ -205,17 +211,22 @@ checkpoint-guided self-play settings were:
 
 - `--guided_backend=cpp`
 - `--device=mps`
-- `--guided_batch_size=4`
+- `--guided_batch_size=8`
 - `--guided_threads=1`
-- `--concurrent_games=10`
+- `--guided_cache_shards=16`
+- `--concurrent_games=12`
 - `--hidden_sizes=512,512,512` during training for subsequent checkpoints
 
-That configuration ran materially faster than both the Python-guided path and
-the native single-game path because it kept one shared TorchScript evaluator
-fed by several in-flight searches without paying the old millisecond-scale
-batch wait penalty. On this machine, a `512x3` checkpoint also ran the later
-`64`-simulation guided self-play phase about `27%` faster than the older
-`1024x4` checkpoint shape.
+Against the runner's previous `guided_batch_size=4`, `guided_cache_shards=8`,
+`guided_concurrent_games=10` settings, the tuned `8/16/12` configuration
+improved measured `64`-simulation guided self-play throughput on this machine
+from about `86.9` to `143.7` decisions/s, roughly a `65%` gain, while
+`guided_threads=2` was consistently slower on MPS. That configuration ran
+materially faster than both the Python-guided path and the native single-game
+path because it kept one shared TorchScript evaluator fed by several in-flight
+searches without paying the old millisecond-scale batch wait penalty. On this
+machine, a `512x3` checkpoint also ran the later `64`-simulation guided
+self-play phase about `27%` faster than the older `1024x4` checkpoint shape.
 
 Export the best validation checkpoint directly as TorchScript during training:
 
@@ -289,9 +300,10 @@ One practical loop from the repo root is:
 The runner above builds `Release`, resumes from the latest completed round under
 `/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
 until interrupted. The runner is now tuned for a single MPS-backed self-play
-process with native libtorch guidance, `guided_batch_size=4`, and
-`guided_concurrent_games=10`, and `model_hidden_sizes=512,512,512`, while
-still pinning BLAS / OpenMP style thread counts to `1` for the Python stages.
+process with native libtorch guidance, `guided_batch_size=8`,
+`guided_cache_shards=16`, and `guided_concurrent_games=12`, and
+`model_hidden_sizes=512,512,512`, while still pinning BLAS / OpenMP style
+thread counts to `1` for the Python stages.
 In the default single-worker mode, self-play runs in the foreground so `Ctrl+C`
 or an SSH hangup stops the active work instead of leaving background worker
 processes behind. If the next round directory already exists, the runner checks
@@ -311,9 +323,9 @@ Common overrides:
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \
 SELFPLAY_WORKERS=1 BUILD_JOBS=12 OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON \
 LIBTORCH_CMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \
-SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_BATCH_SIZE=4 GUIDED_THREADS=1 \
-GUIDED_CONCURRENT_GAMES=10 MODEL_HIDDEN_SIZES=512,512,512 EVAL_DEVICE=mps \
-EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
+SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_BATCH_SIZE=8 GUIDED_THREADS=1 \
+GUIDED_CACHE_SHARDS=16 GUIDED_CONCURRENT_GAMES=12 MODEL_HIDDEN_SIZES=512,512,512 \
+EVAL_DEVICE=mps EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
 BOOTSTRAP_MAX_SIMULATIONS=512 \
 GUIDED_MAX_SIMULATIONS=64 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 \
 EVAL_GAMES_PER_ROTATION=50 \

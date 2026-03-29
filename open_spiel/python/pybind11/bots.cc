@@ -312,6 +312,10 @@ void init_pyspiel_bots(py::module& m) {
            py::call_guard<py::gil_scoped_release>())
       .def("step_with_policy", &algorithms::ISMCTSBot::StepWithPolicy,
            py::call_guard<py::gil_scoped_release>())
+      .def("inform_action", &algorithms::ISMCTSBot::InformAction,
+           py::call_guard<py::gil_scoped_release>())
+      .def("inform_actions", &algorithms::ISMCTSBot::InformActions,
+           py::call_guard<py::gil_scoped_release>())
       .def("restart", &algorithms::ISMCTSBot::Restart,
            py::call_guard<py::gil_scoped_release>())
       .def("restart_at", &algorithms::ISMCTSBot::RestartAt,
