@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -203,6 +204,143 @@ class DuneGuidedTest(absltest.TestCase):
         )
         self.assertTrue(python_near_top & native_near_top)
 
+  def test_cpp_bot_step_with_policy_value_reports_root_stats(self):
+    game = pyspiel.load_game(dune_lib.build_game_string())
+    state = _collect_decision_states(game, 1)[0]
+    max_simulations = 12
+    bot = dune_lib.create_cpp_ismcts_bot(
+        game=game,
+        player_id=state.current_player(),
+        seed=17,
+        uct_c=5.0,
+        max_simulations=max_simulations,
+        max_world_samples=4,
+        evaluator_type="heuristic",
+        rollout_count=1,
+    )
+    policy, action, root_value = bot.step_with_policy_value(state)
+    self.assertEqual(bot.root_value_count(), max_simulations)
+    self.assertAlmostEqual(bot.root_value(), root_value)
+    self.assertIn(int(action), state.legal_actions())
+    np.testing.assert_allclose(
+        sum(prob for _, prob in policy),
+        1.0,
+        atol=1e-6,
+    )
+    self.assertTrue(np.isfinite(root_value))
+
+  def test_bootstrap_selfplay_writes_search_root_value_targets(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      tmpdir = Path(tmp)
+      selfplay_path = Path(__file__).with_name("dune_imperium_ismcts_selfplay.py")
+      env = dict(os.environ)
+      env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
+      output_dir = tmpdir / "bootstrap_selfplay"
+
+      selfplay = subprocess.run(
+          [
+              sys.executable,
+              str(selfplay_path),
+              f"--output_dir={output_dir}",
+              "--num_games=2",
+              "--games_per_shard=1",
+              "--max_simulations=8",
+              "--max_world_samples=4",
+              "--evaluator_type=heuristic",
+              "--value_target_strategy=search_root",
+          ],
+          check=True,
+          capture_output=True,
+          env=env,
+          text=True,
+      )
+      summary = json.loads(selfplay.stdout)
+      metadata = json.loads((output_dir / "metadata.json").read_text())
+      self.assertEqual(summary["value_target_source"], "search_root")
+      self.assertEqual(metadata["value_target_strategy_resolved"], "search_root")
+
+      shard_paths = sorted(output_dir.rglob("shard_*.npz"))
+      self.assertNotEmpty(shard_paths)
+      with np.load(shard_paths[0]) as shard:
+        self.assertEqual(int(shard["dataset_version"][0]), 2)
+        self.assertEqual(
+            str(np.asarray(shard["value_target_source"]).reshape(-1)[0]),
+            "search_root",
+        )
+        players = shard["player"].astype(np.int64, copy=False)
+        realized_returns = shard["returns"][
+            np.arange(players.shape[0], dtype=np.int64), players
+        ]
+        self.assertTrue(
+            np.any(
+                np.abs(
+                    shard["target_value"].astype(np.float32, copy=False)
+                    - realized_returns.astype(np.float32, copy=False)
+                )
+                > 1e-5
+            )
+        )
+
+  def test_python_guided_auto_falls_back_and_search_root_errors(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      tmpdir = Path(tmp)
+      checkpoint_path, _ = _make_checkpoint(tmpdir)
+      selfplay_path = Path(__file__).with_name("dune_imperium_ismcts_selfplay.py")
+      env = dict(os.environ)
+      env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
+
+      auto_output_dir = tmpdir / "python_guided_auto"
+      auto_run = subprocess.run(
+          [
+              sys.executable,
+              str(selfplay_path),
+              f"--output_dir={auto_output_dir}",
+              "--num_games=1",
+              "--games_per_shard=1",
+              "--max_simulations=4",
+              "--max_world_samples=2",
+              "--evaluator_type=checkpoint",
+              f"--policy_checkpoint={checkpoint_path}",
+              "--guided_backend=python",
+              "--value_target_strategy=auto",
+              "--device=cpu",
+          ],
+          check=True,
+          capture_output=True,
+          env=env,
+          text=True,
+      )
+      auto_summary = json.loads(auto_run.stdout)
+      auto_metadata = json.loads((auto_output_dir / "metadata.json").read_text())
+      self.assertEqual(auto_summary["value_target_source"], "terminal_return")
+      self.assertEqual(
+          auto_metadata["value_target_strategy_resolved"], "terminal_return"
+      )
+
+      error_output_dir = tmpdir / "python_guided_error"
+      error_run = subprocess.run(
+          [
+              sys.executable,
+              str(selfplay_path),
+              f"--output_dir={error_output_dir}",
+              "--num_games=1",
+              "--games_per_shard=1",
+              "--max_simulations=4",
+              "--max_world_samples=2",
+              "--evaluator_type=checkpoint",
+              f"--policy_checkpoint={checkpoint_path}",
+              "--guided_backend=python",
+              "--value_target_strategy=search_root",
+              "--device=cpu",
+          ],
+          check=False,
+          capture_output=True,
+          env=env,
+          text=True,
+      )
+      self.assertNotEqual(error_run.returncode, 0)
+      self.assertIn("search_root", error_run.stderr + error_run.stdout)
+
   def test_cpp_backend_entrypoints_smoke(self):
     if not dune_lib.torchscript_guided_enabled():
       self.skipTest("pyspiel was built without native TorchScript support.")
@@ -262,6 +400,7 @@ class DuneGuidedTest(absltest.TestCase):
       summary = json.loads(selfplay.stdout)
       self.assertEqual(summary["guided_backend_resolved"], "cpp")
       self.assertEqual(summary["concurrent_games"], 2)
+      self.assertEqual(summary["value_target_source"], "search_root")
       self.assertTrue((output_dir / "metadata.json").exists())
       self.assertTrue((output_dir / "run_summary.json").exists())
       self.assertIn("dune_perf_stats", summary)
@@ -286,6 +425,58 @@ class DuneGuidedTest(absltest.TestCase):
       eval_summary = json.loads(evaluation.stdout)
       self.assertEqual(eval_summary["concurrent_games"], 2)
       self.assertFalse(eval_summary["collect_diagnostics"])
+
+  def test_search_root_selfplay_perf_regression_budget(self):
+    if os.environ.get("DUNE_PERF_ACCEPTANCE") != "1":
+      self.skipTest("Set DUNE_PERF_ACCEPTANCE=1 to run timing-sensitive checks.")
+
+    selfplay_path = Path(__file__).with_name("dune_imperium_ismcts_selfplay.py")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
+
+    def run_selfplay(strategy: str, seed: int) -> float:
+      with tempfile.TemporaryDirectory() as tmp:
+        output_dir = Path(tmp) / strategy
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(selfplay_path),
+                f"--output_dir={output_dir}",
+                "--num_games=4",
+                "--games_per_shard=4",
+                "--max_simulations=32",
+                "--max_world_samples=4",
+                "--evaluator_type=heuristic",
+                f"--value_target_strategy={strategy}",
+                "--progress_seconds=0",
+                f"--seed={seed}",
+            ],
+            check=True,
+            capture_output=True,
+            env=env,
+            text=True,
+        )
+        return float(json.loads(completed.stdout)["decisions_per_second"])
+
+    baseline = [
+        run_selfplay("terminal_return", seed)
+        for seed in (20260329, 20260330, 20260331)
+    ]
+    search_root = [
+        run_selfplay("search_root", seed)
+        for seed in (20260329, 20260330, 20260331)
+    ]
+    baseline_median = statistics.median(baseline)
+    search_root_median = statistics.median(search_root)
+    self.assertGreaterEqual(
+        search_root_median,
+        baseline_median * 0.98,
+        msg=(
+            "search_root self-play throughput regressed beyond 2%: "
+            f"baseline={baseline_median:.3f} decisions/s "
+            f"search_root={search_root_median:.3f} decisions/s"
+        ),
+    )
 
 
 if __name__ == "__main__":

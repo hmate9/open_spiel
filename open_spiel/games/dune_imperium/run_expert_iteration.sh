@@ -37,6 +37,7 @@ set -euo pipefail
 #   GUIDED_CONCURRENT_GAMES=12
 #   MAX_WORLD_SAMPLES=16
 #   BOOTSTRAP_EVALUATOR_TYPE=heuristic
+#   VALUE_TARGET_STRATEGY=search_root
 #   GUIDED_CHILD_SELECTION_POLICY=puct
 #   BATCH_SIZE=1024
 #   EPOCHS=50
@@ -437,6 +438,7 @@ run_selfplay_workers() {
         --game_id_offset=0 \
         --games_per_shard="${GAMES_PER_SHARD}" \
         --max_world_samples="${MAX_WORLD_SAMPLES}" \
+        --value_target_strategy="${VALUE_TARGET_STRATEGY}" \
         --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
         --progress_path="${worker_progress_path}" \
         --guided_threads="${GUIDED_THREADS}" \
@@ -478,6 +480,7 @@ run_selfplay_workers() {
           --game_id_offset="${next_game_offset}" \
           --games_per_shard="${GAMES_PER_SHARD}" \
           --max_world_samples="${MAX_WORLD_SAMPLES}" \
+          --value_target_strategy="${VALUE_TARGET_STRATEGY}" \
           --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
           --progress_path="${worker_progress_path}" \
           --guided_threads="${GUIDED_THREADS}" \
@@ -672,6 +675,7 @@ else
 fi
 MAX_WORLD_SAMPLES="${MAX_WORLD_SAMPLES:-16}"
 BOOTSTRAP_EVALUATOR_TYPE="${BOOTSTRAP_EVALUATOR_TYPE:-heuristic}"
+VALUE_TARGET_STRATEGY="${VALUE_TARGET_STRATEGY:-search_root}"
 GUIDED_BACKEND="${GUIDED_BACKEND:-cpp}"
 GUIDED_CHILD_SELECTION_POLICY="${GUIDED_CHILD_SELECTION_POLICY:-puct}"
 GUIDED_THREADS="${GUIDED_THREADS:-1}"

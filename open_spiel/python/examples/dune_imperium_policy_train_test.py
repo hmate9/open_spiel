@@ -32,6 +32,7 @@ def _write_sparse_shard(
     *,
     record_ids: list[int],
     game_ids: list[int],
+    value_target_source: str | None = None,
 ) -> None:
   """Writes a minimal sparse-policy shard used by the trainer tests."""
   output_dir.mkdir(parents=True, exist_ok=True)
@@ -53,22 +54,73 @@ def _write_sparse_shard(
   seat = np.zeros(num_records, dtype=np.int8)
   action_taken = np.zeros(num_records, dtype=np.int16)
   returns = np.zeros((num_records, 3), dtype=np.float32)
-  np.savez_compressed(
-      output_dir / "shard_00000.npz",
-      observation=observations,
-      policy_actions=policy_actions,
-      policy_probs=policy_probs,
-      policy_lengths=policy_lengths,
-      target_value=target_value,
-      player=player,
-      ply=ply,
-      game_id=np.asarray(game_ids, dtype=np.int32),
-      seat=seat,
-      action_taken=action_taken,
-      returns=returns,
-      num_actions=np.asarray([8], dtype=np.int32),
-      observation_size=np.asarray([2], dtype=np.int32),
+  shard = {
+      "observation": observations,
+      "policy_actions": policy_actions,
+      "policy_probs": policy_probs,
+      "policy_lengths": policy_lengths,
+      "target_value": target_value,
+      "player": player,
+      "ply": ply,
+      "game_id": np.asarray(game_ids, dtype=np.int32),
+      "seat": seat,
+      "action_taken": action_taken,
+      "returns": returns,
+      "num_actions": np.asarray([8], dtype=np.int32),
+      "observation_size": np.asarray([2], dtype=np.int32),
+  }
+  if value_target_source is not None:
+    shard["dataset_version"] = np.asarray([2], dtype=np.int32)
+    shard["value_target_source"] = np.asarray([value_target_source])
+  np.savez_compressed(output_dir / "shard_00000.npz", **shard)
+
+
+def _write_dense_shard(
+    output_dir: Path,
+    *,
+    record_ids: list[int],
+    game_ids: list[int],
+    value_target_source: str | None = None,
+) -> None:
+  """Writes a minimal dense-policy shard used by the trainer tests."""
+  output_dir.mkdir(parents=True, exist_ok=True)
+  num_records = len(record_ids)
+  observations = np.asarray(
+      [[float(record_id), float(game_id)] for record_id, game_id in zip(
+          record_ids, game_ids, strict=True
+      )],
+      dtype=np.float32,
   )
+  legal_mask = np.zeros((num_records, 8), dtype=np.uint8)
+  target_policy = np.zeros((num_records, 8), dtype=np.float32)
+  for row, record_id in enumerate(record_ids):
+    action = record_id % 8
+    legal_mask[row, action] = 1
+    target_policy[row, action] = 1.0
+  target_value = np.asarray(game_ids, dtype=np.float32)
+  player = np.zeros(num_records, dtype=np.int16)
+  ply = np.arange(num_records, dtype=np.int16)
+  seat = np.zeros(num_records, dtype=np.int8)
+  action_taken = np.zeros(num_records, dtype=np.int16)
+  returns = np.zeros((num_records, 3), dtype=np.float32)
+  shard = {
+      "observation": observations,
+      "legal_mask": legal_mask,
+      "target_policy": target_policy,
+      "target_value": target_value,
+      "player": player,
+      "ply": ply,
+      "game_id": np.asarray(game_ids, dtype=np.int32),
+      "seat": seat,
+      "action_taken": action_taken,
+      "returns": returns,
+      "num_actions": np.asarray([8], dtype=np.int32),
+      "observation_size": np.asarray([2], dtype=np.int32),
+  }
+  if value_target_source is not None:
+    shard["dataset_version"] = np.asarray([2], dtype=np.int32)
+    shard["value_target_source"] = np.asarray([value_target_source])
+  np.savez_compressed(output_dir / "shard_00000.npz", **shard)
 
 
 def _record_ids_from_loader(loader) -> set[int]:
@@ -185,6 +237,71 @@ class DuneImperiumPolicyTrainTest(absltest.TestCase):
           selected_groups.add(group_id)
           self.assertTrue(record_ids <= selected_record_ids)
       self.assertLen(selected_groups, 2)
+
+  def test_load_shards_defaults_legacy_value_target_source(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      data_dir = Path(tmp) / "data" / "worker_00"
+      _write_sparse_shard(
+          data_dir,
+          record_ids=[0, 1],
+          game_ids=[0, 0],
+      )
+
+      dataset = dune_imperium_policy_train.load_shards([data_dir.parent])
+      self.assertEqual(dataset["dataset_version"], 1)
+      self.assertEqual(
+          dataset["value_target_source"], "terminal_return_legacy"
+      )
+
+  def test_load_shards_accepts_search_root_value_target_source(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      data_dir = Path(tmp) / "data" / "worker_00"
+      _write_sparse_shard(
+          data_dir,
+          record_ids=[0, 1],
+          game_ids=[0, 0],
+          value_target_source="search_root",
+      )
+
+      dataset = dune_imperium_policy_train.load_shards([data_dir.parent])
+      self.assertEqual(dataset["dataset_version"], 2)
+      self.assertEqual(dataset["value_target_source"], "search_root")
+
+  def test_load_shards_accepts_legacy_dense_policy_shards(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      data_dir = Path(tmp) / "data" / "worker_00"
+      _write_dense_shard(
+          data_dir,
+          record_ids=[0, 1],
+          game_ids=[0, 0],
+      )
+
+      dataset = dune_imperium_policy_train.load_shards([data_dir.parent])
+      self.assertEqual(dataset["policy_format"], "dense")
+      self.assertEqual(
+          dataset["value_target_source"], "terminal_return_legacy"
+      )
+
+  def test_load_shards_rejects_mixed_value_target_sources(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      legacy_dir = Path(tmp) / "legacy" / "data" / "worker_00"
+      search_root_dir = Path(tmp) / "search_root" / "data" / "worker_00"
+      _write_sparse_shard(
+          legacy_dir,
+          record_ids=[0, 1],
+          game_ids=[0, 0],
+      )
+      _write_sparse_shard(
+          search_root_dir,
+          record_ids=[2, 3],
+          game_ids=[1, 1],
+          value_target_source="search_root",
+      )
+
+      with self.assertRaisesRegex(ValueError, "Mixed value target sources"):
+        dune_imperium_policy_train.load_shards(
+            [legacy_dir.parent, search_root_dir.parent]
+        )
 
 
 if __name__ == "__main__":

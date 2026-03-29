@@ -113,7 +113,11 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
 This default command uses the fast C++ ISMCTS bot with the Dune-specific
 heuristic leaf evaluator. It is the intended bootstrap teacher for expert-data
 generation because it is much faster than random-rollout leaves while keeping
-the dataset format unchanged.
+the dataset format unchanged. By default, self-play now writes
+`dataset_version=2` shards whose `target_value` is the root-player value
+estimate returned by the same ISMCTS search call that produced the policy
+target. Override that with `--value_target_strategy=terminal_return` if you
+need the legacy "realized final VP" supervision instead.
 
 Use `--evaluator_type=rollout` to compare against the old random-rollout
 teacher, or `--evaluator_type=checkpoint --policy_checkpoint=/path/to.pt` to
@@ -188,6 +192,12 @@ game scope rather than per decision record so positions from one self-play game
 do not leak across train and validation. To replay several rounds at once,
 repeat `--dataset_dirs=/path/to/round_data`; if you omit `--dataset_dirs`, the
 trainer falls back to the single `--dataset_dir` root.
+
+Training accepts both historical shards and the new search-root datasets. Old
+shards with no dataset metadata are treated as
+`value_target_source=terminal_return_legacy`; new shards record
+`value_target_source=search_root` or `terminal_return`, and the trainer rejects
+mixed target semantics inside one run.
 
 Use a trained checkpoint to guide ISMCTS search for the next expert-data
 round:

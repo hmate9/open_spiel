@@ -18,6 +18,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -118,8 +119,12 @@ class ISMCTSBot : public Bot {
   ActionsAndProbs GetPolicy(const State& state) override;
   std::pair<ActionsAndProbs, Action> StepWithPolicy(
       const State& state) override;
+  std::tuple<ActionsAndProbs, Action, double> StepWithPolicyValue(
+      const State& state);
 
   ActionsAndProbs RunSearch(const State& state);
+  double RootValue() const;
+  int RootValueCount() const { return root_value_count_; }
 
   // Bot maintains no history, so these are empty.
   void Restart() override {}
@@ -178,6 +183,9 @@ class ISMCTSBot : public Bot {
   const bool allow_inconsistent_action_sets_;
   const ChildSelectionPolicy child_selection_policy_;
   ISMCTSNode* root_node_;
+  Player root_player_ = kInvalidPlayer;
+  double root_value_sum_ = 0.0;
+  int root_value_count_ = 0;
   InfostateResampler resampler_cb_;
 };
 

@@ -53,6 +53,10 @@ void ISMCTSBot::Reset() {
   nodes_.clear();
   node_pool_.clear();
   root_samples_.clear();
+  root_node_ = nullptr;
+  root_player_ = kInvalidPlayer;
+  root_value_sum_ = 0.0;
+  root_value_count_ = 0;
   nodes_.reserve(max_simulations_ + 1);
   node_pool_.reserve(max_simulations_ + 1);
   if (max_world_samples_ > 0) {
@@ -74,12 +78,20 @@ ActionsAndProbs ISMCTSBot::RunSearch(const State& state) {
                  GameType::Dynamics::kSequential);
   SPIEL_CHECK_EQ(state.GetGame()->GetType().information,
                  GameType::Information::kImperfectInformation);
+  root_player_ = state.CurrentPlayer();
+  SPIEL_CHECK_GE(root_player_, 0);
 
   // Optimization in case of single legal action, and support for games which
   // do not support ResampleFromInfostate in certain specific (single action)
   // states.
   absl::Span<const Action> legal_actions = state.LegalActionsView();
-  if (legal_actions.size() == 1) return {{legal_actions[0], 1.0}};
+  if (legal_actions.size() == 1) {
+    const std::vector<double> root_values = evaluator_->Evaluate(state);
+    SPIEL_CHECK_LT(static_cast<size_t>(root_player_), root_values.size());
+    root_value_sum_ = root_values[root_player_];
+    root_value_count_ = 1;
+    return {{legal_actions[0], 1.0}};
+  }
 
   root_node_ = CreateNewNode(state);
   SPIEL_CHECK_TRUE(root_node_ != nullptr);
@@ -92,7 +104,10 @@ ActionsAndProbs ISMCTSBot::RunSearch(const State& state) {
 #ifndef NDEBUG
     SPIEL_CHECK_TRUE(root_infostate_key == GetStateKey(*sampled_root_state));
 #endif
-    RunSimulation(sampled_root_state.get());
+    std::vector<double> returns = RunSimulation(sampled_root_state.get());
+    SPIEL_CHECK_LT(static_cast<size_t>(root_player_), returns.size());
+    root_value_sum_ += returns[root_player_];
+    ++root_value_count_;
   }
 
   if (allow_inconsistent_action_sets_) {
@@ -120,6 +135,18 @@ std::pair<ActionsAndProbs, Action> ISMCTSBot::StepWithPolicy(
   ActionsAndProbs policy = GetPolicy(state);
   Action sampled_action = SampleAction(policy, RandomNumber()).first;
   return {policy, sampled_action};
+}
+
+std::tuple<ActionsAndProbs, Action, double> ISMCTSBot::StepWithPolicyValue(
+    const State& state) {
+  ActionsAndProbs policy = GetPolicy(state);
+  Action sampled_action = SampleAction(policy, RandomNumber()).first;
+  return {policy, sampled_action, RootValue()};
+}
+
+double ISMCTSBot::RootValue() const {
+  SPIEL_CHECK_GT(root_value_count_, 0);
+  return root_value_sum_ / static_cast<double>(root_value_count_);
 }
 
 ActionsAndProbs ISMCTSBot::GetFinalPolicy(const State& state,

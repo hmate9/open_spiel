@@ -31,6 +31,7 @@ from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
 
 FLAGS = flags.FLAGS
+VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY = "terminal_return_legacy"
 
 flags.DEFINE_string(
     "dataset_dir",
@@ -113,6 +114,18 @@ def _split_namespace(dataset_dir: Path, shard_path: Path) -> str:
   return relative.as_posix()
 
 
+def _shard_dataset_version(shard) -> int:
+  if "dataset_version" not in shard.files:
+    return 1
+  return int(np.asarray(shard["dataset_version"]).reshape(-1)[0])
+
+
+def _shard_value_target_source(shard) -> str:
+  if "value_target_source" not in shard.files:
+    return VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY
+  return str(np.asarray(shard["value_target_source"]).reshape(-1)[0])
+
+
 def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
   if not dataset_dirs:
     raise ValueError("Expected at least one dataset directory.")
@@ -134,6 +147,8 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
   num_actions = None
   observation_size = None
   policy_format = None
+  dataset_version = 1
+  value_target_source = None
   namespace_ids: dict[tuple[int, str], int] = {}
 
   for dataset_index, dataset_dir in enumerate(dataset_dirs):
@@ -147,6 +162,17 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
       namespace_key = (dataset_index, namespace)
       namespace_id = namespace_ids.setdefault(namespace_key, len(namespace_ids))
       with np.load(shard_path) as shard:
+        shard_dataset_version = _shard_dataset_version(shard)
+        shard_value_target_source = _shard_value_target_source(shard)
+        dataset_version = max(dataset_version, shard_dataset_version)
+        if value_target_source is None:
+          value_target_source = shard_value_target_source
+        elif shard_value_target_source != value_target_source:
+          raise ValueError(
+              f"Mixed value target sources across shards: expected "
+              f"{value_target_source}, got {shard_value_target_source} in "
+              f"{shard_path}."
+          )
         observation.append(shard["observation"].astype(np.float32, copy=False))
         shard_policy_format = (
             "sparse" if "policy_actions" in shard.files else "dense"
@@ -208,9 +234,13 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
       "seat": np.concatenate(seat, axis=0),
       "action_taken": np.concatenate(action_taken, axis=0),
       "returns": np.concatenate(returns, axis=0),
+      "dataset_version": int(dataset_version),
       "num_actions": np.asarray([num_actions], dtype=np.int32),
       "observation_size": np.asarray([observation_size], dtype=np.int32),
       "policy_format": policy_format or "dense",
+      "value_target_source": (
+          value_target_source or VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY
+      ),
   }
   if result["policy_format"] == "sparse":
     max_policy_width = max(actions.shape[1] for actions in policy_actions)
@@ -324,7 +354,13 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
         split_groups, FLAGS.max_samples, rng
     )
     for key, value in list(dataset.items()):
-      if key in {"num_actions", "observation_size", "policy_format"}:
+      if key in {
+          "dataset_version",
+          "num_actions",
+          "observation_size",
+          "policy_format",
+          "value_target_source",
+      }:
         continue
       dataset[key] = value[selected]
     total_examples = dataset["observation"].shape[0]
@@ -384,6 +420,7 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
       "train_games": train_group_count,
       "val_games": val_group_count,
       "policy_format": policy_format,
+      "value_target_source": str(dataset["value_target_source"]),
   }
   return (
       train_loader,
@@ -502,6 +539,7 @@ def main(argv: list[str]) -> None:
       split_stats,
   ) = build_dataloaders(dataset, device)
   policy_format = str(split_stats["policy_format"])
+  value_target_source = str(split_stats["value_target_source"])
 
   torch.manual_seed(FLAGS.seed)
   model = dune_lib.DunePolicyNet(
@@ -646,7 +684,9 @@ def main(argv: list[str]) -> None:
       "games": int(split_stats["games"]),
       "hidden_sizes": list(hidden_sizes),
       "parameter_count": dune_lib.count_parameters(model),
+      "dataset_version": int(dataset["dataset_version"]),
       "policy_format": policy_format,
+      "value_target_source": value_target_source,
       "best_epoch": best_epoch,
       "best_val_loss": best_val_loss,
       "train_examples": int(split_stats["train_examples"]),
