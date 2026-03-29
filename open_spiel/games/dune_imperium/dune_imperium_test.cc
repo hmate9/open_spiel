@@ -208,6 +208,90 @@ void ShiftingAllegiancesCanPickDifferentSourceAndTargetTest() {
   SPIEL_CHECK_EQ(dune_state->players_[0].influence[static_cast<int>(Faction::kEmperor)], 0);
   SPIEL_CHECK_EQ(
       dune_state->players_[0].influence[static_cast<int>(Faction::kSpacingGuild)], 2);
+  SPIEL_CHECK_EQ(
+      dune_state->alliance_owner_[static_cast<int>(Faction::kSpacingGuild)],
+      kInvalidPlayer);
+}
+
+void AllianceRequiresFourInfluenceAfterLossTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  const int shifting = FindCardIndex("Shifting Allegiances", CardType::kImperium);
+  dune_state->phase_ = Phase::kPlayerTurns;
+  dune_state->current_player_ = 0;
+  dune_state->players_[0].hand = {shifting};
+  dune_state->players_[0].spice = 2;
+  dune_state->players_[0].influence.fill(0);
+  dune_state->players_[0].influence[static_cast<int>(Faction::kEmperor)] = 4;
+  dune_state->players_[0].score = 1;
+  dune_state->alliance_owner_[static_cast<int>(Faction::kEmperor)] = 0;
+  dune_state->players_[0].agents_used = 0;
+  dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
+
+  state->ApplyAction(FindActionContaining(*state, "space=Secure Contract"));
+  state->ApplyAction(FindActionContaining(*state, "ShiftingSource[Emperor]"));
+  state->ApplyAction(FindActionContaining(*state, "ChooseFaction[Spacing Guild]"));
+
+  SPIEL_CHECK_EQ(
+      dune_state->players_[0].influence[static_cast<int>(Faction::kEmperor)], 3);
+  SPIEL_CHECK_EQ(dune_state->alliance_owner_[static_cast<int>(Faction::kEmperor)],
+                 kInvalidPlayer);
+}
+
+void AllianceLossTiePromptsExplicitOwnerChoiceTest() {
+  std::shared_ptr<const Game> game = LoadGame("dune_imperium");
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  const int shifting = FindCardIndex("Shifting Allegiances", CardType::kImperium);
+  dune_state->phase_ = Phase::kPlayerTurns;
+  dune_state->current_player_ = 0;
+  dune_state->players_[0].hand = {shifting};
+  dune_state->players_[0].spice = 2;
+  dune_state->players_[0].influence.fill(0);
+  dune_state->players_[1].influence.fill(0);
+  dune_state->players_[2].influence.fill(0);
+  dune_state->players_[0].influence[static_cast<int>(Faction::kEmperor)] = 5;
+  dune_state->players_[1].influence[static_cast<int>(Faction::kEmperor)] = 5;
+  dune_state->players_[2].influence[static_cast<int>(Faction::kEmperor)] = 5;
+  dune_state->players_[0].influence[static_cast<int>(Faction::kSpacingGuild)] = 2;
+  dune_state->players_[1].influence[static_cast<int>(Faction::kSpacingGuild)] = 5;
+  dune_state->players_[0].score = 1;
+  dune_state->players_[1].score = 1;
+  dune_state->alliance_owner_[static_cast<int>(Faction::kEmperor)] = 0;
+  dune_state->alliance_owner_[static_cast<int>(Faction::kSpacingGuild)] = 1;
+  dune_state->players_[0].agents_used = 0;
+  dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
+
+  state->ApplyAction(FindActionContaining(*state, "space=Secure Contract"));
+  state->ApplyAction(FindActionContaining(*state, "ShiftingSource[Emperor]"));
+  state->ApplyAction(FindActionContaining(*state, "ChooseFaction[Spacing Guild]"));
+
+  SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kRewardChoice);
+  SPIEL_CHECK_EQ(dune_state->alliance_owner_[static_cast<int>(Faction::kEmperor)],
+                 kInvalidPlayer);
+  SPIEL_CHECK_EQ(dune_state->players_[0].score, 0);
+
+  const std::vector<Action> actions = state->LegalActions();
+  SPIEL_CHECK_EQ(actions.size(), 2);
+  SPIEL_CHECK_TRUE(std::any_of(actions.begin(), actions.end(), [&](Action action) {
+    return absl::StrContains(state->ActionToString(state->CurrentPlayer(), action),
+                             "AllianceOwner[P1:");
+  }));
+  SPIEL_CHECK_TRUE(std::any_of(actions.begin(), actions.end(), [&](Action action) {
+    return absl::StrContains(state->ActionToString(state->CurrentPlayer(), action),
+                             "AllianceOwner[P2:");
+  }));
+
+  state->ApplyAction(FindActionContaining(*state, "AllianceOwner[P1:"));
+  SPIEL_CHECK_EQ(dune_state->alliance_owner_[static_cast<int>(Faction::kEmperor)], 1);
+  SPIEL_CHECK_EQ(dune_state->players_[1].score, 2);
 }
 
 void DemandRespectRequiresExplicitWinnerChoiceTest() {
@@ -575,6 +659,8 @@ void BasicDuneImperiumTests() {
   HelenaIgnoresOnlyCityAndLandsraadOccupancyTest();
   KwisatzMovesExistingAgentTest();
   ShiftingAllegiancesCanPickDifferentSourceAndTargetTest();
+  AllianceRequiresFourInfluenceAfterLossTest();
+  AllianceLossTiePromptsExplicitOwnerChoiceTest();
   ConflictTieForSecondGetsThirdRewardTest();
   ToTheVictoryAutoPlaysForUniqueWinnerTest();
   DemandRespectRequiresExplicitWinnerChoiceTest();

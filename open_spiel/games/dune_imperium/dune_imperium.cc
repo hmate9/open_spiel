@@ -292,6 +292,7 @@ enum CountChoiceContext {
 
 enum RewardChoiceContext {
   kRewardBattleForArrakeenSecond = 1,
+  kRewardChooseAllianceOwner = 2,
 };
 
 const GameType kGameType{
@@ -1416,6 +1417,14 @@ int UnpackFactionChoiceAmount(int packed) { return packed % 16; }
 
 int UnpackFactionChoiceRemaining(int packed) { return packed / 16; }
 
+int PackAllianceChoiceData(int faction, int candidate_mask) {
+  return candidate_mask | (faction << 8);
+}
+
+int UnpackAllianceChoiceFaction(int packed) { return packed >> 8; }
+
+int UnpackAllianceChoiceMask(int packed) { return packed & 0xFF; }
+
 void SetPendingDecision(DuneImperiumState& state, PendingDecisionType decision,
                         PendingContinuation continuation, int arg0 = 0,
                         int arg1 = 0) {
@@ -1461,6 +1470,30 @@ bool HasFactionAlliance(const DuneImperiumState& state, int player, int faction)
 bool HasAnyAlliance(const DuneImperiumState& state, int player) {
   return std::any_of(state.alliance_owner_.begin(), state.alliance_owner_.end(),
                      [player](int owner) { return owner == player; });
+}
+
+void SetAllianceOwner(DuneImperiumState& state, int faction, int new_owner) {
+  const int previous_owner = state.alliance_owner_[faction];
+  if (previous_owner == new_owner) return;
+  if (previous_owner != kInvalidPlayer) {
+    state.players_[previous_owner].score -= 1;
+  }
+  state.alliance_owner_[faction] = new_owner;
+  if (new_owner != kInvalidPlayer) {
+    state.players_[new_owner].score += 1;
+  }
+}
+
+absl::InlinedVector<int, 3> AllianceOwnerChoiceCandidates(int candidate_mask,
+                                                          int num_players) {
+  absl::InlinedVector<int, 3> candidates;
+  for (int player = 0; player < num_players; ++player) {
+    if ((candidate_mask & (1 << player)) != 0) {
+      candidates.push_back(player);
+    }
+  }
+  SPIEL_CHECK_LE(candidates.size(), 3);
+  return candidates;
 }
 
 int CountTracksAtOrAbove(const DunePlayerState& player, int threshold) {
@@ -2047,7 +2080,7 @@ void AwardTrackBonus(DuneImperiumState& state, int player, int faction) {
   }
 }
 
-void RecomputeAlliance(DuneImperiumState& state, int faction) {
+int RecomputeAlliance(DuneImperiumState& state, int faction) {
   int max_value = -1;
   std::vector<int> leaders;
   for (int p = 0; p < state.players_.size(); ++p) {
@@ -2058,24 +2091,38 @@ void RecomputeAlliance(DuneImperiumState& state, int faction) {
       leaders.push_back(p);
     }
   }
-  int owner = state.alliance_owner_[faction];
+
+  if (max_value < 4) {
+    SetAllianceOwner(state, faction, kInvalidPlayer);
+    return 0;
+  }
+
+  const int owner = state.alliance_owner_[faction];
   if (owner != kInvalidPlayer &&
       state.players_[owner].influence[faction] == max_value) {
-    return;
+    return 0;
   }
-  const int new_owner = leaders.empty() ? kInvalidPlayer : leaders.front();
-  if (owner != kInvalidPlayer && owner != new_owner) {
-    state.players_[owner].score -= 1;
+
+  if (leaders.empty()) {
+    SetAllianceOwner(state, faction, kInvalidPlayer);
+    return 0;
   }
-  state.alliance_owner_[faction] = new_owner;
-  if (new_owner != kInvalidPlayer && new_owner != owner) {
-    state.players_[new_owner].score += 1;
+
+  if (leaders.size() == 1 || owner == kInvalidPlayer) {
+    SetAllianceOwner(state, faction, leaders.front());
+    return 0;
   }
+
+  SetAllianceOwner(state, faction, kInvalidPlayer);
+  int candidate_mask = 0;
+  for (int player : leaders) {
+    candidate_mask |= 1 << player;
+  }
+  return candidate_mask;
 }
 
-void ApplyInfluence(DuneImperiumState& state, int player, int faction,
-                    int delta) {
-  if (delta == 0) return;
+int ApplyInfluence(DuneImperiumState& state, int player, int faction, int delta) {
+  if (delta == 0) return 0;
   DunePlayerState& p = state.players_[player];
   const int old_value = p.influence[faction];
   const int new_value = std::max(0, old_value + delta);
@@ -2090,7 +2137,7 @@ void ApplyInfluence(DuneImperiumState& state, int player, int faction,
   if (old_value < 4 && new_value >= 4) {
     AwardTrackBonus(state, player, faction);
   }
-  RecomputeAlliance(state, faction);
+  return RecomputeAlliance(state, faction);
 }
 
 void ApplyControl(DuneImperiumState& state, int player, int control_space) {
@@ -3551,6 +3598,22 @@ std::string DuneImperiumState::ActionToString(Player player, Action action) cons
       if (action == kActionChooseModalB) return "BattleForArrakeen[Gain 2 Spice]";
       return "BattleForArrakeen[Gain 3 Solari]";
     }
+    if (pending_decision_ == PendingDecisionType::kRewardChoice &&
+        pending_arg0_ == kRewardChooseAllianceOwner) {
+      const auto candidates = AllianceOwnerChoiceCandidates(
+          UnpackAllianceChoiceMask(pending_arg1_), players_.size());
+      int choice_index = 0;
+      if (action == kActionChooseModalB) {
+        choice_index = 1;
+      } else if (action == kActionChooseModalC) {
+        choice_index = 2;
+      }
+      if (choice_index < candidates.size()) {
+        const int chosen = candidates[choice_index];
+        return absl::StrCat("AllianceOwner[P", chosen, ":",
+                            Card(players_[chosen].leader).name, "]");
+      }
+    }
   }
   if (action == kActionChooseTrashSkip) return "TrashCard[Skip]";
   if (action >= kActionChooseTrashHandBase &&
@@ -4307,6 +4370,12 @@ void DuneImperiumState::RecomputeLegalActionsCache() const {
           if ((pending_arg1_ & 1) == 0) actions.push_back(kActionChooseModalA);
           if ((pending_arg1_ & 2) == 0) actions.push_back(kActionChooseModalB);
           if ((pending_arg1_ & 4) == 0) actions.push_back(kActionChooseModalC);
+        } else if (pending_arg0_ == kRewardChooseAllianceOwner) {
+          const auto candidates = AllianceOwnerChoiceCandidates(
+              UnpackAllianceChoiceMask(pending_arg1_), players_.size());
+          if (!candidates.empty()) actions.push_back(kActionChooseModalA);
+          if (candidates.size() >= 2) actions.push_back(kActionChooseModalB);
+          if (candidates.size() >= 3) actions.push_back(kActionChooseModalC);
         }
         break;
       case PendingDecisionType::kBaronFaction:
@@ -5099,11 +5168,21 @@ void DuneImperiumState::DoApplyAction(Action action) {
       SPIEL_CHECK_GE(action, kActionChooseFactionBase);
       SPIEL_CHECK_LT(action, kActionChooseFactionBase + kNumFactions);
       SPIEL_CHECK_GE(player.spice, 2);
+      const PendingContinuation continuation = pending_continuation_;
+      const int source_faction = pending_arg0_;
       player.spice -= 2;
-      ApplyInfluence(*this, current_player_, pending_arg0_, -1);
-      ApplyInfluence(*this, current_player_,
-                     action - kActionChooseFactionBase, 2);
-      AdvanceAfterDecision();
+      const int alliance_choice_mask =
+          ApplyInfluence(*this, current_player_, source_faction, -1);
+      ApplyInfluence(*this, current_player_, action - kActionChooseFactionBase,
+                     2);
+      if (alliance_choice_mask != 0) {
+        SetPendingDecision(
+            *this, PendingDecisionType::kRewardChoice, continuation,
+            kRewardChooseAllianceOwner,
+            PackAllianceChoiceData(source_faction, alliance_choice_mask));
+      } else {
+        AdvanceAfterDecision();
+      }
       return;
     }
     if (pending_decision_ == PendingDecisionType::kDemandRespect) {
@@ -5448,28 +5527,45 @@ void DuneImperiumState::DoApplyAction(Action action) {
       return;
     }
     if (pending_decision_ == PendingDecisionType::kRewardChoice) {
-      SPIEL_CHECK_EQ(pending_arg0_, kRewardBattleForArrakeenSecond);
       SPIEL_CHECK_TRUE(action == kActionChooseModalA || action == kActionChooseModalB ||
                        action == kActionChooseModalC);
-      int option_bit = 0;
-      if (action == kActionChooseModalA) {
-        option_bit = 1;
-        DrawIntrigue(*this, current_player_);
-      } else if (action == kActionChooseModalB) {
-        option_bit = 2;
-        player.spice += 2;
-      } else {
-        option_bit = 4;
-        player.solari += 3;
+      if (pending_arg0_ == kRewardBattleForArrakeenSecond) {
+        int option_bit = 0;
+        if (action == kActionChooseModalA) {
+          option_bit = 1;
+          DrawIntrigue(*this, current_player_);
+        } else if (action == kActionChooseModalB) {
+          option_bit = 2;
+          player.spice += 2;
+        } else {
+          option_bit = 4;
+          player.solari += 3;
+        }
+        pending_arg1_ |= option_bit;
+        const int chosen_count =
+            ((pending_arg1_ & 1) ? 1 : 0) + ((pending_arg1_ & 2) ? 1 : 0) +
+            ((pending_arg1_ & 4) ? 1 : 0);
+        if (chosen_count >= 2) {
+          AdvanceAfterDecision();
+        }
+        return;
       }
-      pending_arg1_ |= option_bit;
-      const int chosen_count =
-          ((pending_arg1_ & 1) ? 1 : 0) + ((pending_arg1_ & 2) ? 1 : 0) +
-          ((pending_arg1_ & 4) ? 1 : 0);
-      if (chosen_count >= 2) {
+      if (pending_arg0_ == kRewardChooseAllianceOwner) {
+        const auto candidates = AllianceOwnerChoiceCandidates(
+            UnpackAllianceChoiceMask(pending_arg1_), players_.size());
+        int choice_index = 0;
+        if (action == kActionChooseModalB) {
+          choice_index = 1;
+        } else if (action == kActionChooseModalC) {
+          choice_index = 2;
+        }
+        SPIEL_CHECK_LT(choice_index, candidates.size());
+        SetAllianceOwner(*this, UnpackAllianceChoiceFaction(pending_arg1_),
+                         candidates[choice_index]);
         AdvanceAfterDecision();
+        return;
       }
-      return;
+      SPIEL_CHECK_TRUE(false);
     }
     if (pending_decision_ == PendingDecisionType::kBaronFaction) {
       SPIEL_CHECK_GE(action, kActionChooseFactionBase);

@@ -239,21 +239,28 @@ shard_paths = sorted(path for path in data_dir.rglob("shard_*.npz") if path.is_f
 if not shard_paths:
   sys.exit(1)
 
-# A round is trainable only when every expected game id is present exactly once
-# across the worker shard directories. That lets us recover from interrupted
-# training without silently accepting partial self-play output.
+# A round is trainable only when every expected game id is covered by exactly
+# one shard directory. That lets us recover from interrupted training without
+# silently accepting partial or duplicated self-play output.
 expected_ids = set(range(expected_games))
 seen_ids = set()
+duplicate_ids = set()
 for shard_path in shard_paths:
   with np.load(shard_path) as shard:
-    seen_ids.update(int(game_id) for game_id in shard["game_id"].tolist())
+    shard_game_ids = {
+        int(game_id) for game_id in np.asarray(shard["game_id"]).reshape(-1).tolist()
+    }
+    duplicate_ids.update(seen_ids & shard_game_ids)
+    seen_ids.update(shard_game_ids)
 
-if seen_ids != expected_ids:
+if seen_ids != expected_ids or duplicate_ids:
   missing_count = len(expected_ids - seen_ids)
   extra_count = len(seen_ids - expected_ids)
+  duplicate_count = len(duplicate_ids)
   print(
       f"incomplete_dataset missing_game_ids={missing_count} "
-      f"unexpected_game_ids={extra_count}",
+      f"unexpected_game_ids={extra_count} "
+      f"duplicated_game_ids={duplicate_count}",
       file=sys.stderr,
   )
   sys.exit(1)
