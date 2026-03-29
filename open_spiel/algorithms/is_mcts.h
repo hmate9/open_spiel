@@ -49,7 +49,16 @@ inline bool operator==(const ISMCTSStateKey& lhs, const ISMCTSStateKey& rhs) {
 
 struct ISMCTSStateKeyHash {
   size_t operator()(const ISMCTSStateKey& key) const {
-    return absl::HashOf(key.player, key.state_hash);
+    uint64_t mixed = key.state_hash[0] ^
+                     ((key.state_hash[1] << 32) | (key.state_hash[1] >> 32)) ^
+                     (static_cast<uint64_t>(static_cast<uint32_t>(key.player)) *
+                      0x9e3779b97f4a7c15ULL);
+    mixed ^= mixed >> 33;
+    mixed *= 0xff51afd7ed558ccdULL;
+    mixed ^= mixed >> 33;
+    mixed *= 0xc4ceb9fe1a85ec53ULL;
+    mixed ^= mixed >> 33;
+    return static_cast<size_t>(mixed);
   }
 };
 

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from concurrent import futures
 import json
 from pathlib import Path
 import time
@@ -106,6 +107,13 @@ flags.DEFINE_integer(
     1,
     "Cache shards for the native guided evaluator.",
 )
+flags.DEFINE_integer(
+    "concurrent_games",
+    1,
+    "Number of in-flight self-play games to run in one process. Values above 1 "
+    "are intended for checkpoint-guided C++ search so multiple searches can "
+    "share one native evaluator and form real inference batches.",
+)
 flags.DEFINE_string(
     "guided_child_selection_policy",
     "puct",
@@ -122,6 +130,11 @@ flags.DEFINE_string(
     "",
     "Optional JSON file updated after each completed game so an external "
     "orchestrator can aggregate centralized progress.",
+)
+flags.DEFINE_bool(
+    "profile_dune",
+    False,
+    "Enable native Dune hotspot counters for this run.",
 )
 
 
@@ -200,6 +213,10 @@ class DatasetWriter:
     self._shard_id += 1
     self._reset()
     return written
+
+  def add_game_records(self, records: list[dict[str, object]]) -> None:
+    for record in records:
+      self.add_record(**record)
 
 
 class ProgressReporter:
@@ -319,6 +336,8 @@ def create_ismcts_bots(
     model: dune_lib.DunePolicyNet | None = None,
     metadata: dune_lib.CheckpointMetadata | None = None,
     device=None,
+    native_evaluator=None,
+    native_torchscript_path: str = "",
 ) -> tuple[list[pyspiel.Bot], str, object | None, str]:
   bots = []
   evaluator_type = FLAGS.evaluator_type.strip().lower()
@@ -327,20 +346,25 @@ def create_ismcts_bots(
       raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
     resolved_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
     if resolved_backend == "cpp":
-      torchscript_path = dune_lib.ensure_torchscript_checkpoint(
-          FLAGS.policy_checkpoint,
-          FLAGS.policy_torchscript,
-          device=torch.device("cpu"),
-      )
-      evaluator = dune_lib.create_native_guided_evaluator(
-          game=game,
-          torchscript_path=torchscript_path,
-          device=str(device),
-          batch_size=FLAGS.guided_batch_size,
-          threads=FLAGS.guided_threads,
-          cache_size=FLAGS.evaluator_cache_size,
-          cache_shards=FLAGS.guided_cache_shards,
-      )
+      torchscript_path = str(native_torchscript_path)
+      evaluator = native_evaluator
+      if evaluator is None:
+        torchscript_path = str(
+            dune_lib.ensure_torchscript_checkpoint(
+                FLAGS.policy_checkpoint,
+                FLAGS.policy_torchscript,
+                device=torch.device("cpu"),
+            )
+        )
+        evaluator = dune_lib.create_native_guided_evaluator(
+            game=game,
+            torchscript_path=torchscript_path,
+            device=str(device),
+            batch_size=FLAGS.guided_batch_size,
+            threads=FLAGS.guided_threads,
+            cache_size=FLAGS.evaluator_cache_size,
+            cache_shards=FLAGS.guided_cache_shards,
+        )
       for player_id in range(dune_lib.DEFAULT_PLAYERS):
         bots.append(
             dune_lib.create_native_guided_ismcts_bot(
@@ -349,11 +373,11 @@ def create_ismcts_bots(
                 seed=seed,
                 uct_c=FLAGS.uct_c,
                 max_simulations=FLAGS.max_simulations,
-                max_world_samples=FLAGS.max_world_samples,
-                child_selection_policy=FLAGS.guided_child_selection_policy,
-            )
+              max_world_samples=FLAGS.max_world_samples,
+              child_selection_policy=FLAGS.guided_child_selection_policy,
+          )
         )
-      return bots, resolved_backend, evaluator, str(torchscript_path)
+      return bots, resolved_backend, evaluator, torchscript_path
     if model is None or metadata is None:
       raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
     for player_id in range(dune_lib.DEFAULT_PLAYERS):
@@ -393,18 +417,17 @@ def create_ismcts_bots(
   return bots, "", None, ""
 
 
-def play_one_game(
+def collect_game_records(
     game: pyspiel.Game,
     bots: list[pyspiel.Bot],
     rng: np.random.Generator,
     game_id: int,
-    writer: DatasetWriter,
     progress_reporter: ProgressReporter | None = None,
     completed_games: int = 0,
     completed_decisions: int = 0,
     total_returns: np.ndarray | None = None,
-) -> tuple[int, np.ndarray]:
-  """Runs one self-play game and appends all player decisions."""
+) -> tuple[int, np.ndarray, list[dict[str, object]]]:
+  """Runs one self-play game and returns the decision records."""
   state = game.new_initial_state()
   for bot in bots:
     bot.restart_at(state)
@@ -453,20 +476,177 @@ def play_one_game(
       )
 
   returns = np.asarray(state.returns(), dtype=np.float32)
+  records = []
   for decision in decisions:
-    writer.add_record(
-        observation=decision["observation"],
-        legal_mask=decision["legal_mask"],
-        target_policy=decision["target_policy"],
-        target_value=float(returns[decision["player"]]),
-        player=decision["player"],
-        ply=decision["ply"],
-        game_id=game_id,
-        seat=decision["seat"],
-        action_taken=decision["action_taken"],
-        returns=returns,
+    records.append(
+        {
+            "observation": decision["observation"],
+            "legal_mask": decision["legal_mask"],
+            "target_policy": decision["target_policy"],
+            "target_value": float(returns[decision["player"]]),
+            "player": decision["player"],
+            "ply": decision["ply"],
+            "game_id": game_id,
+            "seat": decision["seat"],
+            "action_taken": decision["action_taken"],
+            "returns": returns,
+        }
     )
-  return ply, returns
+  return ply, returns, records
+
+
+def play_one_game(
+    game: pyspiel.Game,
+    bots: list[pyspiel.Bot],
+    rng: np.random.Generator,
+    game_id: int,
+    writer: DatasetWriter,
+    progress_reporter: ProgressReporter | None = None,
+    completed_games: int = 0,
+    completed_decisions: int = 0,
+    total_returns: np.ndarray | None = None,
+) -> tuple[int, np.ndarray]:
+  """Runs one self-play game and appends all player decisions."""
+  decisions, returns, records = collect_game_records(
+      game,
+      bots,
+      rng,
+      game_id,
+      progress_reporter=progress_reporter,
+      completed_games=completed_games,
+      completed_decisions=completed_decisions,
+      total_returns=total_returns,
+  )
+  writer.add_game_records(records)
+  return decisions, returns
+
+
+def play_one_game_with_shared_native_evaluator(
+    *,
+    game: pyspiel.Game,
+    evaluator,
+    guided_device: torch.device,
+    torchscript_path: str,
+    seed: int,
+    game_id: int,
+) -> tuple[int, np.ndarray, list[dict[str, object]]]:
+  """Runs one native guided game using a shared evaluator instance."""
+  bots, _, _, _ = create_ismcts_bots(
+      game,
+      seed,
+      device=guided_device,
+      native_evaluator=evaluator,
+      native_torchscript_path=torchscript_path,
+  )
+  return collect_game_records(
+      game,
+      bots,
+      np.random.default_rng(seed),
+      game_id,
+  )
+
+
+def log_completed_progress(
+    *,
+    completed_games: int,
+    total_decisions: int,
+    total_returns: np.ndarray,
+    start_time: float,
+    progress_reporter: ProgressReporter,
+) -> None:
+  if completed_games % max(1, FLAGS.games_per_shard // 2) == 0:
+    elapsed = max(time.perf_counter() - start_time, 1e-9)
+    logging.info(
+        "Games=%d Decisions=%d Games/s=%.2f Decisions/s=%.2f Avg returns=%s",
+        completed_games,
+        total_decisions,
+        completed_games / elapsed,
+        total_decisions / elapsed,
+        np.round(total_returns / float(completed_games), 3).tolist(),
+    )
+  else:
+    progress_reporter.maybe_log_completed(
+        total_games=completed_games,
+        total_decisions=total_decisions,
+        total_returns=total_returns,
+    )
+
+
+def run_concurrent_native_guided_selfplay(
+    *,
+    game: pyspiel.Game,
+    writer: DatasetWriter,
+    guided_device: torch.device,
+    guided_evaluator,
+    torchscript_path: str,
+    progress_reporter: ProgressReporter,
+    progress_state_writer: ProgressStateWriter,
+    start_time: float,
+) -> tuple[int, np.ndarray]:
+  """Runs native guided self-play with several in-flight games per process."""
+  max_workers = min(max(1, FLAGS.concurrent_games), FLAGS.num_games)
+  total_decisions = 0
+  total_returns = np.zeros(game.num_players(), dtype=np.float64)
+  completed_games = 0
+  next_game_index = 0
+
+  with futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+    pending = {}
+
+    def submit(game_index: int) -> None:
+      seed = FLAGS.seed + game_index * 100003
+      game_id = FLAGS.game_id_offset + game_index
+      future = executor.submit(
+          play_one_game_with_shared_native_evaluator,
+          game=game,
+          evaluator=guided_evaluator,
+          guided_device=guided_device,
+          torchscript_path=torchscript_path,
+          seed=seed,
+          game_id=game_id,
+      )
+      pending[future] = game_index
+
+    while next_game_index < max_workers:
+      submit(next_game_index)
+      next_game_index += 1
+
+    while pending:
+      done, _ = futures.wait(
+          pending, return_when=futures.FIRST_COMPLETED
+      )
+      for future in sorted(done, key=lambda item: pending[item]):
+        pending.pop(future)
+        decisions, returns, records = future.result()
+        writer.add_game_records(records)
+        completed_games += 1
+        total_decisions += decisions
+        total_returns += returns
+        progress_state_writer.write(
+            completed_games=completed_games,
+            total_decisions=total_decisions,
+            total_returns=total_returns,
+            finished=False,
+        )
+        if completed_games % FLAGS.games_per_shard == 0:
+          written = writer.flush()
+          logging.info(
+              "Wrote shard %d with %d records",
+              (completed_games // FLAGS.games_per_shard) - 1,
+              written,
+          )
+        log_completed_progress(
+            completed_games=completed_games,
+            total_decisions=total_decisions,
+            total_returns=total_returns,
+            start_time=start_time,
+            progress_reporter=progress_reporter,
+        )
+        if next_game_index < FLAGS.num_games:
+          submit(next_game_index)
+          next_game_index += 1
+
+  return total_decisions, total_returns
 
 
 def main(argv: list[str]) -> None:
@@ -482,12 +662,44 @@ def main(argv: list[str]) -> None:
   guided_backend = ""
   guided_evaluator = None
   torchscript_path = ""
+  effective_concurrent_games = max(1, FLAGS.concurrent_games)
   if FLAGS.evaluator_type.strip().lower() == "checkpoint":
     guided_device = dune_lib.resolve_device(FLAGS.device)
-    if dune_lib.resolve_guided_backend(FLAGS.guided_backend) == "python":
+    guided_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
+    if guided_backend == "python":
       guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
           FLAGS.policy_checkpoint, guided_device
       )
+    else:
+      torchscript_path = str(
+          dune_lib.ensure_torchscript_checkpoint(
+              FLAGS.policy_checkpoint,
+              FLAGS.policy_torchscript,
+              device=torch.device("cpu"),
+          )
+      )
+      guided_evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device=str(guided_device),
+          batch_size=FLAGS.guided_batch_size,
+          threads=FLAGS.guided_threads,
+          cache_size=FLAGS.evaluator_cache_size,
+          cache_shards=FLAGS.guided_cache_shards,
+      )
+    if effective_concurrent_games > 1 and guided_backend != "cpp":
+      logging.warning(
+          "--concurrent_games=%d requires the native guided backend; using 1.",
+          effective_concurrent_games,
+      )
+      effective_concurrent_games = 1
+  elif effective_concurrent_games > 1:
+    logging.warning(
+        "--concurrent_games=%d is only applied to checkpoint-guided native "
+        "self-play; using 1.",
+        effective_concurrent_games,
+    )
+    effective_concurrent_games = 1
   writer = DatasetWriter(
       output_dir=output_dir,
       num_actions=game.num_distinct_actions(),
@@ -514,6 +726,7 @@ def main(argv: list[str]) -> None:
       "guided_backend_resolved": "",
       "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
       "guided_evaluator_cache_size": FLAGS.evaluator_cache_size,
+      "concurrent_games": effective_concurrent_games,
       "search_backend": {
           "heuristic": "cpp_ismcts_heuristic",
           "rollout": "cpp_ismcts_random_rollout",
@@ -522,13 +735,19 @@ def main(argv: list[str]) -> None:
   }
 
   rng = np.random.default_rng(FLAGS.seed)
-  bots, guided_backend, guided_evaluator, torchscript_path = create_ismcts_bots(
-      game,
-      FLAGS.seed,
-      model=guided_model,
-      metadata=guided_metadata,
-      device=guided_device,
-  )
+  bots = []
+  if effective_concurrent_games == 1:
+    bots, guided_backend, guided_evaluator, torchscript_path = create_ismcts_bots(
+        game,
+        FLAGS.seed,
+        model=guided_model,
+        metadata=guided_metadata,
+        device=guided_device,
+        native_evaluator=guided_evaluator,
+        native_torchscript_path=torchscript_path,
+    )
+  dune_lib.set_dune_perf_enabled(FLAGS.profile_dune)
+  dune_lib.reset_dune_perf_stats()
   if FLAGS.evaluator_type.strip().lower() == "checkpoint":
     metadata["guided_backend_resolved"] = guided_backend
     metadata["policy_torchscript"] = torchscript_path
@@ -555,47 +774,53 @@ def main(argv: list[str]) -> None:
       finished=False,
   )
 
-  for game_id in range(FLAGS.num_games):
-    decisions, returns = play_one_game(
-        game,
-        bots,
-        rng,
-        FLAGS.game_id_offset + game_id,
-        writer,
+  if effective_concurrent_games > 1:
+    total_decisions, total_returns = run_concurrent_native_guided_selfplay(
+        game=game,
+        writer=writer,
+        guided_device=guided_device,
+        guided_evaluator=guided_evaluator,
+        torchscript_path=torchscript_path,
         progress_reporter=progress_reporter,
-        completed_games=game_id,
-        completed_decisions=total_decisions,
-        total_returns=total_returns,
+        progress_state_writer=progress_state_writer,
+        start_time=start_time,
     )
-    total_decisions += decisions
-    total_returns += returns
-    progress_state_writer.write(
-        completed_games=game_id + 1,
-        total_decisions=total_decisions,
-        total_returns=total_returns,
-        finished=False,
-    )
-
-    if (game_id + 1) % FLAGS.games_per_shard == 0:
-      written = writer.flush()
-      logging.info("Wrote shard %d with %d records", game_id // FLAGS.games_per_shard,
-                   written)
-
-    if (game_id + 1) % max(1, FLAGS.games_per_shard // 2) == 0:
-      elapsed = max(time.perf_counter() - start_time, 1e-9)
-      logging.info(
-          "Games=%d Decisions=%d Games/s=%.2f Decisions/s=%.2f Avg returns=%s",
-          game_id + 1,
-          total_decisions,
-          (game_id + 1) / elapsed,
-          total_decisions / elapsed,
-          np.round(total_returns / float(game_id + 1), 3).tolist(),
+  else:
+    for game_index in range(FLAGS.num_games):
+      decisions, returns = play_one_game(
+          game,
+          bots,
+          rng,
+          FLAGS.game_id_offset + game_index,
+          writer,
+          progress_reporter=progress_reporter,
+          completed_games=game_index,
+          completed_decisions=total_decisions,
+          total_returns=total_returns,
       )
-    else:
-      progress_reporter.maybe_log_completed(
-          total_games=game_id + 1,
+      total_decisions += decisions
+      total_returns += returns
+      progress_state_writer.write(
+          completed_games=game_index + 1,
           total_decisions=total_decisions,
           total_returns=total_returns,
+          finished=False,
+      )
+
+      if (game_index + 1) % FLAGS.games_per_shard == 0:
+        written = writer.flush()
+        logging.info(
+            "Wrote shard %d with %d records",
+            game_index // FLAGS.games_per_shard,
+            written,
+        )
+
+      log_completed_progress(
+          completed_games=game_index + 1,
+          total_decisions=total_decisions,
+          total_returns=total_returns,
+          start_time=start_time,
+          progress_reporter=progress_reporter,
       )
 
   written = writer.flush()
@@ -620,10 +845,18 @@ def main(argv: list[str]) -> None:
       "guided_backend_requested": FLAGS.guided_backend,
       "guided_backend_resolved": guided_backend,
       "policy_torchscript": torchscript_path,
+      "concurrent_games": effective_concurrent_games,
+      "dune_perf_enabled": FLAGS.profile_dune,
+      "dune_perf_stats": (
+          dune_lib.dune_perf_stats(elapsed) if FLAGS.profile_dune else {}
+      ),
       "guided_evaluator_stats": dune_lib.native_guided_evaluator_stats(
           guided_evaluator
       ),
   }
+  (output_dir / "run_summary.json").write_text(
+      json.dumps(summary, indent=2, sort_keys=True) + "\n"
+  )
   print(json.dumps(summary, indent=2, sort_keys=True))
 
 

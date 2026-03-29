@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <future>  // NOLINT
 #include <limits>
 #include <memory>
@@ -25,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "open_spiel/abseil-cpp/absl/container/flat_hash_map.h"
 #include "open_spiel/abseil-cpp/absl/hash/hash.h"
 #include "open_spiel/abseil-cpp/absl/synchronization/mutex.h"
 #include "open_spiel/abseil-cpp/absl/time/clock.h"
@@ -74,8 +76,24 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     ActionsAndProbs policy;
   };
 
+  struct BatchScratch {
+    std::vector<float> flat_observations;
+  };
+
+  struct TimingStatsSnapshot {
+    BasicStats cache_lookup_hit;
+    BasicStats cache_lookup_miss;
+    BasicStats inflight_wait;
+    BasicStats input_build;
+    BasicStats queue_wait;
+    BasicStats batch_observation_pack;
+    BasicStats model_forward;
+    BasicStats policy_postprocess;
+  };
+
   struct QueueItem {
     InferenceInputs inputs;
+    absl::Time enqueue_time;
     std::promise<InferenceOutputs>* promise;
   };
 
@@ -141,6 +159,16 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     return CacheKey{key[0], key[1]};
   }
 
+  void AddTimingStat(BasicStats* stats, absl::Duration duration) {
+    absl::MutexLock lock(&stats_mu);
+    stats->Add(absl::ToDoubleMilliseconds(duration) / 1000.0);
+  }
+
+  TimingStatsSnapshot TimingStats() {
+    absl::MutexLock lock(&stats_mu);
+    return timing_stats;
+  }
+
   InferenceInputs BuildInputs(const State& state) const {
     const auto* dune_state = dynamic_cast<const DuneImperiumState*>(&state);
     SPIEL_CHECK_TRUE(dune_state != nullptr);
@@ -163,27 +191,59 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
 
   std::vector<InferenceOutputs> EvaluateBatchVector(
       torch::jit::script::Module& module,
-      const std::vector<InferenceInputs>& batch_inputs) const {
+      const std::vector<InferenceInputs>& batch_inputs,
+      BatchScratch* scratch) {
     SPIEL_CHECK_FALSE(batch_inputs.empty());
     const int batch_states = batch_inputs.size();
     const int total_rows = batch_states * num_players;
-    std::vector<float> flat_observations;
-    flat_observations.reserve(total_rows * observation_size);
+    SPIEL_CHECK_TRUE(scratch != nullptr);
+    absl::Time pack_start = absl::Now();
+    scratch->flat_observations.clear();
+    scratch->flat_observations.reserve(total_rows * observation_size);
     for (const InferenceInputs& input : batch_inputs) {
-      flat_observations.insert(flat_observations.end(), input.observations.begin(),
-                               input.observations.end());
+      scratch->flat_observations.insert(scratch->flat_observations.end(),
+                                        input.observations.begin(),
+                                        input.observations.end());
     }
 
     torch::Tensor observation_tensor =
-        torch::from_blob(flat_observations.data(),
-                         {total_rows, observation_size}, torch::kFloat32)
-            .clone()
-            .to(torch_device);
+        torch::from_blob(scratch->flat_observations.data(),
+                         {total_rows, observation_size}, torch::kFloat32);
+    if (!torch_device.is_cpu()) {
+      observation_tensor = observation_tensor.to(torch_device);
+    }
+    AddTimingStat(&timing_stats.batch_observation_pack, absl::Now() - pack_start);
+
+    absl::Time forward_start = absl::Now();
+    c10::InferenceMode guard;
     torch::IValue result = module.forward({observation_tensor});
+    AddTimingStat(&timing_stats.model_forward, absl::Now() - forward_start);
+
+    absl::Time postprocess_start = absl::Now();
     auto tuple = result.toTuple();
     SPIEL_CHECK_EQ(tuple->elements().size(), 2);
-    torch::Tensor logits_tensor = tuple->elements()[0].toTensor().to(torch::kCPU);
-    torch::Tensor values_tensor = tuple->elements()[1].toTensor().to(torch::kCPU);
+    torch::Tensor logits_tensor = tuple->elements()[0].toTensor();
+    torch::Tensor values_tensor = tuple->elements()[1].toTensor();
+    std::vector<int64_t> policy_rows(batch_states);
+    for (int batch_index = 0; batch_index < batch_states; ++batch_index) {
+      policy_rows[batch_index] =
+          static_cast<int64_t>(batch_index * num_players +
+                               batch_inputs[batch_index].current_player);
+    }
+    torch::Tensor row_indices_tensor =
+        torch::tensor(policy_rows, torch::TensorOptions().dtype(torch::kInt64));
+    if (!logits_tensor.device().is_cpu()) {
+      row_indices_tensor = row_indices_tensor.to(logits_tensor.device());
+    }
+    logits_tensor = logits_tensor.index_select(0, row_indices_tensor);
+    if (!logits_tensor.device().is_cpu()) {
+      logits_tensor = logits_tensor.to(torch::kCPU);
+    }
+    if (!values_tensor.device().is_cpu()) {
+      values_tensor = values_tensor.to(torch::kCPU);
+    }
+    logits_tensor = logits_tensor.contiguous();
+    values_tensor = values_tensor.contiguous();
 
     auto logits = logits_tensor.accessor<float, 2>();
     auto values = values_tensor.accessor<float, 1>();
@@ -201,12 +261,11 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
       if (input.legal_actions.empty()) {
         continue;
       }
-      const int policy_row = row_offset + input.current_player;
       std::vector<double> legal_logits;
       legal_logits.reserve(input.legal_actions.size());
       double max_logit = -std::numeric_limits<double>::infinity();
       for (Action action : input.legal_actions) {
-        const double logit = logits[policy_row][action];
+        const double logit = logits[batch_index][action];
         legal_logits.push_back(logit);
         max_logit = std::max(max_logit, logit);
       }
@@ -225,6 +284,8 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
             {input.legal_actions[i], legal_logits[i] / total});
       }
     }
+    AddTimingStat(&timing_stats.policy_postprocess,
+                  absl::Now() - postprocess_start);
     return outputs;
   }
 
@@ -233,26 +294,72 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     SPIEL_CHECK_TRUE(dune_state != nullptr);
     CacheKey key = KeyForState(*dune_state);
     if (!cache.empty()) {
+      absl::Time cache_lookup_start = absl::Now();
       const int cache_shard = key.hi % cache.size();
       absl::optional<const InferenceOutputs> cached = cache[cache_shard]->Get(key);
       if (cached) {
-        return *cached;
+        AddTimingStat(&timing_stats.cache_lookup_hit,
+                      absl::Now() - cache_lookup_start);
+    return *cached;
       }
+      AddTimingStat(&timing_stats.cache_lookup_miss,
+                    absl::Now() - cache_lookup_start);
     }
 
-    InferenceInputs inputs = BuildInputs(state);
-    InferenceOutputs outputs;
-    if (thread_count == 0) {
-      outputs = EvaluateBatchVector(modules[0], std::vector{std::move(inputs)})[0];
-    } else {
-      std::promise<InferenceOutputs> promise;
-      std::future<InferenceOutputs> future = promise.get_future();
-      queue.Push(QueueItem{std::move(inputs), &promise});
-      outputs = future.get();
+    std::shared_future<InferenceOutputs> inflight_future;
+    std::promise<InferenceOutputs> inflight_promise;
+    bool owns_inflight = false;
+    {
+      absl::MutexLock lock(&inflight_mu);
+      auto [iter, inserted] =
+          inflight.try_emplace(key, std::shared_future<InferenceOutputs>());
+      if (inserted) {
+        inflight_future = inflight_promise.get_future().share();
+        iter->second = inflight_future;
+        owns_inflight = true;
+      } else {
+        inflight_future = iter->second;
+      }
     }
-    if (!cache.empty()) {
-      const int cache_shard = key.hi % cache.size();
-      cache[cache_shard]->Set(key, outputs);
+    if (!owns_inflight) {
+      absl::Time inflight_wait_start = absl::Now();
+      const InferenceOutputs& shared_outputs = inflight_future.get();
+      AddTimingStat(&timing_stats.inflight_wait,
+                    absl::Now() - inflight_wait_start);
+      return shared_outputs;
+    }
+
+    absl::Time input_build_start = absl::Now();
+    InferenceInputs inputs = BuildInputs(state);
+    AddTimingStat(&timing_stats.input_build, absl::Now() - input_build_start);
+    InferenceOutputs outputs;
+    try {
+      if (thread_count == 0) {
+        BatchScratch scratch;
+        outputs = EvaluateBatchVector(modules[0], std::vector{std::move(inputs)},
+                                      &scratch)[0];
+      } else {
+        std::promise<InferenceOutputs> promise;
+        std::future<InferenceOutputs> future = promise.get_future();
+        queue.Push(QueueItem{std::move(inputs), absl::Now(), &promise});
+        outputs = future.get();
+      }
+      if (!cache.empty()) {
+        const int cache_shard = key.hi % cache.size();
+        cache[cache_shard]->Set(key, outputs);
+      }
+      inflight_promise.set_value(outputs);
+    } catch (...) {
+      inflight_promise.set_exception(std::current_exception());
+      {
+        absl::MutexLock lock(&inflight_mu);
+        inflight.erase(key);
+      }
+      throw;
+    }
+    {
+      absl::MutexLock lock(&inflight_mu);
+      inflight.erase(key);
     }
     return outputs;
   }
@@ -260,8 +367,11 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
   void Runner(int thread_index) {
     torch::jit::script::Module& module = modules[thread_index];
     std::vector<InferenceInputs> batch_inputs;
+    std::vector<absl::Time> enqueue_times;
     std::vector<std::promise<InferenceOutputs>*> promises;
+    BatchScratch scratch;
     batch_inputs.reserve(batch_size);
+    enqueue_times.reserve(batch_size);
     promises.reserve(batch_size);
     while (!stop.StopRequested()) {
       {
@@ -273,9 +383,10 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
             break;
           }
           if (batch_inputs.empty()) {
-            deadline = absl::Now() + absl::Milliseconds(1);
+            deadline = absl::Now() + absl::Microseconds(100);
           }
           batch_inputs.push_back(std::move(item->inputs));
+          enqueue_times.push_back(item->enqueue_time);
           promises.push_back(item->promise);
         }
       }
@@ -283,18 +394,24 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
         continue;
       }
 
+      absl::Time eval_start = absl::Now();
       {
-        absl::MutexLock lock(stats_mu);
+        absl::MutexLock lock(&stats_mu);
         batch_size_stats.Add(batch_inputs.size());
         batch_size_hist.Add(batch_inputs.size());
+        for (const absl::Time enqueue_time : enqueue_times) {
+          timing_stats.queue_wait.Add(
+              absl::ToDoubleMilliseconds(eval_start - enqueue_time) / 1000.0);
+        }
       }
 
       std::vector<InferenceOutputs> outputs =
-          EvaluateBatchVector(module, batch_inputs);
+          EvaluateBatchVector(module, batch_inputs, &scratch);
       for (int i = 0; i < promises.size(); ++i) {
         promises[i]->set_value(outputs[i]);
       }
       batch_inputs.clear();
+      enqueue_times.clear();
       promises.clear();
     }
   }
@@ -309,13 +426,16 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
   double value_std = 1.0;
   std::vector<torch::jit::script::Module> modules;
   std::vector<std::unique_ptr<LRUCache<CacheKey, InferenceOutputs>>> cache;
+  absl::flat_hash_map<CacheKey, std::shared_future<InferenceOutputs>> inflight;
   ThreadedQueue<QueueItem> queue;
   StopToken stop;
   std::vector<Thread> inference_threads;
   absl::Mutex inference_queue_mu;
+  absl::Mutex inflight_mu;
   absl::Mutex stats_mu;
   BasicStats batch_size_stats;
   HistogramNumbered batch_size_hist;
+  TimingStatsSnapshot timing_stats;
 #else
   Impl() = default;
 #endif  // OPEN_SPIEL_BUILD_WITH_LIBTORCH
@@ -415,6 +535,25 @@ HistogramNumbered DuneImperiumTorchScriptEvaluator::BatchSizeHistogram() {
   return impl_->batch_size_hist;
 #else
   return HistogramNumbered(2);
+#endif
+}
+
+std::vector<std::pair<std::string, BasicStats>>
+DuneImperiumTorchScriptEvaluator::TimingStats() {
+#if OPEN_SPIEL_BUILD_WITH_LIBTORCH
+  const Impl::TimingStatsSnapshot stats = impl_->TimingStats();
+  return {
+      {"cache_lookup_hit_seconds", stats.cache_lookup_hit},
+      {"cache_lookup_miss_seconds", stats.cache_lookup_miss},
+      {"inflight_wait_seconds", stats.inflight_wait},
+      {"input_build_seconds", stats.input_build},
+      {"queue_wait_seconds", stats.queue_wait},
+      {"batch_observation_pack_seconds", stats.batch_observation_pack},
+      {"model_forward_seconds", stats.model_forward},
+      {"policy_postprocess_seconds", stats.policy_postprocess},
+  };
+#else
+  return {};
 #endif
 }
 

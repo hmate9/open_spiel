@@ -17,6 +17,8 @@
 
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "open_spiel/algorithms/mcts.h"
 #include "open_spiel/spiel.h"
@@ -47,6 +49,7 @@ class DuneImperiumTorchScriptEvaluator : public algorithms::Evaluator {
   void ResetBatchSizeStats();
   BasicStats BatchSizeStats();
   HistogramNumbered BatchSizeHistogram();
+  std::vector<std::pair<std::string, BasicStats>> TimingStats();
 
  private:
   struct Impl;

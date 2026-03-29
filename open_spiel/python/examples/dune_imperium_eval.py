@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from concurrent import futures
 import json
 from pathlib import Path
 import time
@@ -79,6 +80,18 @@ flags.DEFINE_integer(
 flags.DEFINE_integer("rollout_count", 1, "Random rollouts per ISMCTS leaf.")
 flags.DEFINE_string("device", "auto", "Device used for student checkpoints.")
 flags.DEFINE_string(
+    "guided_device",
+    "",
+    "Optional separate device for guided checkpoint search. Defaults to "
+    "--device when unset.",
+)
+flags.DEFINE_string(
+    "student_device",
+    "",
+    "Optional separate device for student checkpoint inference. Defaults to "
+    "cpu for concurrent MPS evaluation so guided search owns the accelerator.",
+)
+flags.DEFINE_string(
     "guided_backend",
     "auto",
     "Guided checkpoint backend: auto, cpp, or python.",
@@ -115,6 +128,18 @@ flags.DEFINE_string(
     "guided_child_selection_policy",
     "puct",
     "Tree policy for checkpoint-guided Python ISMCTS: puct or uct.",
+)
+flags.DEFINE_integer(
+    "concurrent_games",
+    1,
+    "Number of evaluation games to keep in flight. Values above 1 are most "
+    "useful when guided cpp bots share a native evaluator on one device.",
+)
+flags.DEFINE_bool(
+    "collect_diagnostics",
+    True,
+    "Collect detailed per-bot diagnostics. Disable this to avoid per-move "
+    "state serialization during evaluation.",
 )
 
 
@@ -226,6 +251,22 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
   raise ValueError(f"Unsupported bot spec: {spec}")
 
 
+def resolve_guided_device_name() -> str:
+  return FLAGS.guided_device.strip() or FLAGS.device
+
+
+def resolve_student_device_name() -> str:
+  if FLAGS.student_device.strip():
+    return FLAGS.student_device.strip()
+  if FLAGS.concurrent_games > 1:
+    guided_device = dune_lib.resolve_device(resolve_guided_device_name())
+    if guided_device.type == "mps":
+      # Concurrently sharing one MPS-backed student module across eval threads
+      # is unstable on this machine and also competes with guided search.
+      return "cpu"
+  return FLAGS.device
+
+
 def new_game_diagnostics(num_players: int):
   return [
       {
@@ -292,9 +333,13 @@ def new_bot_stats():
   }
 
 
-def play_game(game: pyspiel.Game, bot_specs: list[str],
-              bot_factories, rng: np.random.Generator
-              ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int, list[dict]]:
+def play_game(
+    game: pyspiel.Game,
+    bot_specs: list[str],
+    bot_factories,
+    rng: np.random.Generator,
+    collect_diagnostics: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, int, list[dict]]:
   state = game.new_initial_state()
   bots = [
       bot_factories[spec](player_id, FLAGS.seed + player_id)
@@ -306,8 +351,10 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
   # Count player decisions separately from the game round. Chance nodes are
   # excluded because they do not correspond to a bot/player taking a turn.
   decision_count = 0
-  state_data = json.loads(state.serialize())
-  diagnostics = new_game_diagnostics(len(bot_specs))
+  state_data = json.loads(state.serialize()) if collect_diagnostics else None
+  diagnostics = (
+      new_game_diagnostics(len(bot_specs)) if collect_diagnostics else []
+  )
   while not state.is_terminal():
     if state.is_chance_node():
       outcomes, probs = zip(*state.chance_outcomes())
@@ -315,23 +362,33 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
       for bot in bots:
         bot.inform_action(state, pyspiel.PlayerId.CHANCE, action)
       state.apply_action(action)
-      state_data = json.loads(state.serialize())
+      if collect_diagnostics:
+        state_data = json.loads(state.serialize())
       continue
 
-    prev_state_data = state_data
     current_player = state.current_player()
-    current_round = int(prev_state_data["round"])
     action = int(bots[current_player].step(state))
-    action_text = state.action_to_string(current_player, action)
-    space_name = extract_space_name(action_text)
-    if space_name is not None:
-      diagnostics[current_player]["field_visits"][space_name] += 1
     for player_id, bot in enumerate(bots):
       if player_id != current_player:
         bot.inform_action(state, current_player, action)
+
+    action_text = ""
+    prev_state_data = None
+    if collect_diagnostics:
+      prev_state_data = state_data
+      current_round = int(prev_state_data["round"])
+      action_text = state.action_to_string(current_player, action)
+      space_name = extract_space_name(action_text)
+      if space_name is not None:
+        diagnostics[current_player]["field_visits"][space_name] += 1
+
     state.apply_action(action)
-    state_data = json.loads(state.serialize())
     decision_count += 1
+
+    if not collect_diagnostics:
+      continue
+
+    state_data = json.loads(state.serialize())
 
     score_deltas = [
         next_player["score"] - prev_player["score"]
@@ -379,6 +436,8 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
         if residual_points > 0.0:
           diagnostics[player_id]["conflict_points"] += residual_points
 
+  if not collect_diagnostics:
+    state_data = json.loads(state.serialize())
   returns = np.asarray(state.returns(), dtype=np.float32)
   ranks = dune_lib.average_tied_rank_desc(returns)
   first_place = dune_lib.first_place_share(returns)
@@ -386,6 +445,23 @@ def play_game(game: pyspiel.Game, bot_specs: list[str],
   # terminal state this is the final combat-card round reached by the game.
   round_count = int(state_data["round"])
   return returns, ranks, first_place, decision_count, round_count, diagnostics
+
+
+def evaluate_one_game(
+    game: pyspiel.Game,
+    bot_specs: list[str],
+    bot_factories,
+    seed: int,
+    collect_diagnostics: bool,
+):
+  rng = np.random.default_rng(seed)
+  return play_game(
+      game,
+      bot_specs,
+      bot_factories,
+      rng,
+      collect_diagnostics=collect_diagnostics,
+  )
 
 
 def main(argv: list[str]) -> None:
@@ -397,9 +473,15 @@ def main(argv: list[str]) -> None:
     )
 
   game = pyspiel.load_game(dune_lib.build_game_string())
-  rng = np.random.default_rng(FLAGS.seed)
+  guided_device_name = resolve_guided_device_name()
+  student_device_name = resolve_student_device_name()
   bot_factories = {
-      spec: build_bot_factory(spec, FLAGS.device, game) for spec in set(lineup)
+      spec: build_bot_factory(
+          spec,
+          student_device_name if spec.startswith("student:") else guided_device_name,
+          game,
+      )
+      for spec in set(lineup)
   }
   start_time = time.perf_counter()
   total_games = 0
@@ -407,41 +489,84 @@ def main(argv: list[str]) -> None:
   round_counts = []
   per_bot_stats = {}
 
-  for rotation in range(len(lineup)):
-    rotated = lineup[rotation:] + lineup[:rotation]
-    logging.info("Rotation %d lineup=%s", rotation, rotated)
-    for _ in range(FLAGS.games_per_rotation):
-      (returns,
-       ranks,
-       first_place,
-       decision_count,
-       round_count,
-       diagnostics) = play_game(
-          game, rotated, bot_factories, rng
-      )
-      total_games += 1
-      total_decisions += decision_count
-      round_counts.append(round_count)
-      for seat, spec in enumerate(rotated):
-        label = bot_label(spec)
-        stats = per_bot_stats.setdefault(label, new_bot_stats())
-        stats["games"] += 1
-        stats["return_sum"] += float(returns[seat])
-        stats["rank_sum"] += float(ranks[seat])
-        stats["first_place_share_sum"] += float(first_place[seat])
-        player_diag = diagnostics[seat]
-        for space_name, count in player_diag["field_visits"].items():
-          stats["field_visit_sum"][space_name] += float(count)
-        stats["conflict_points_sum"] += player_diag["conflict_points"]
-        stats["faction_points_sum"] += player_diag["faction_points"]
-        stats["spice_must_flow_points_sum"] += player_diag["spice_must_flow_points"]
-        stats["intrigue_points_sum"] += player_diag["intrigue_points"]
-        if player_diag["swordmaster_round"] is not None:
-          stats["swordmaster_round_sum"] += float(player_diag["swordmaster_round"])
-          stats["swordmaster_games"] += 1
-        if player_diag["high_council_round"] is not None:
-          stats["high_council_round_sum"] += float(player_diag["high_council_round"])
-          stats["high_council_games"] += 1
+  def accumulate_result(rotated, result) -> None:
+    nonlocal total_games, total_decisions
+    (returns,
+     ranks,
+     first_place,
+     decision_count,
+     round_count,
+     diagnostics) = result
+    total_games += 1
+    total_decisions += decision_count
+    round_counts.append(round_count)
+    for seat, spec in enumerate(rotated):
+      label = bot_label(spec)
+      stats = per_bot_stats.setdefault(label, new_bot_stats())
+      stats["games"] += 1
+      stats["return_sum"] += float(returns[seat])
+      stats["rank_sum"] += float(ranks[seat])
+      stats["first_place_share_sum"] += float(first_place[seat])
+      if not FLAGS.collect_diagnostics:
+        continue
+      player_diag = diagnostics[seat]
+      for space_name, count in player_diag["field_visits"].items():
+        stats["field_visit_sum"][space_name] += float(count)
+      stats["conflict_points_sum"] += player_diag["conflict_points"]
+      stats["faction_points_sum"] += player_diag["faction_points"]
+      stats["spice_must_flow_points_sum"] += player_diag["spice_must_flow_points"]
+      stats["intrigue_points_sum"] += player_diag["intrigue_points"]
+      if player_diag["swordmaster_round"] is not None:
+        stats["swordmaster_round_sum"] += float(player_diag["swordmaster_round"])
+        stats["swordmaster_games"] += 1
+      if player_diag["high_council_round"] is not None:
+        stats["high_council_round_sum"] += float(player_diag["high_council_round"])
+        stats["high_council_games"] += 1
+
+  total_requested_games = len(lineup) * FLAGS.games_per_rotation
+  max_workers = min(max(1, FLAGS.concurrent_games), total_requested_games)
+  if max_workers == 1:
+    for rotation in range(len(lineup)):
+      rotated = lineup[rotation:] + lineup[:rotation]
+      logging.info("Rotation %d lineup=%s", rotation, rotated)
+      for game_index in range(FLAGS.games_per_rotation):
+        result = evaluate_one_game(
+            game,
+            rotated,
+            bot_factories,
+            seed=FLAGS.seed + rotation * 1000003 + game_index,
+            collect_diagnostics=FLAGS.collect_diagnostics,
+        )
+        accumulate_result(rotated, result)
+  else:
+    with futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+      pending = {}
+      for rotation in range(len(lineup)):
+        rotated = lineup[rotation:] + lineup[:rotation]
+        logging.info("Rotation %d lineup=%s", rotation, rotated)
+        for game_index in range(FLAGS.games_per_rotation):
+          future = executor.submit(
+              evaluate_one_game,
+              game,
+              rotated,
+              bot_factories,
+              FLAGS.seed + rotation * 1000003 + game_index,
+              FLAGS.collect_diagnostics,
+          )
+          pending[future] = rotated
+      completed = 0
+      for future in futures.as_completed(pending):
+        accumulate_result(pending.pop(future), future.result())
+        completed += 1
+        if completed % max(1, FLAGS.games_per_rotation // 2) == 0:
+          elapsed = max(time.perf_counter() - start_time, 1e-9)
+          logging.info(
+              "Completed %d/%d evaluation games. Games/s=%.2f Decisions/s=%.2f",
+              completed,
+              total_requested_games,
+              completed / elapsed,
+              total_decisions / elapsed,
+          )
 
   elapsed = max(time.perf_counter() - start_time, 1e-9)
   average_rounds_per_game = (
@@ -454,6 +579,10 @@ def main(argv: list[str]) -> None:
       "lineup": lineup,
       "games": total_games,
       "games_per_rotation": FLAGS.games_per_rotation,
+      "concurrent_games": max_workers,
+      "collect_diagnostics": FLAGS.collect_diagnostics,
+      "guided_device": guided_device_name,
+      "student_device": student_device_name,
       "decisions": total_decisions,
       "average_rounds_per_game": average_rounds_per_game,
       "median_rounds_per_game": median_rounds_per_game,
@@ -464,14 +593,16 @@ def main(argv: list[str]) -> None:
   }
   for label, stats in sorted(per_bot_stats.items()):
     games = max(int(stats["games"]), 1)
-    swordmaster_games = int(stats["swordmaster_games"])
-    high_council_games = int(stats["high_council_games"])
-    summary["per_bot"][label] = {
+    bot_summary = {
         "games": games,
         "average_final_vp": stats["return_sum"] / games,
         "average_rank": stats["rank_sum"] / games,
         "first_place_rate": stats["first_place_share_sum"] / games,
-        "diagnostics": {
+    }
+    if FLAGS.collect_diagnostics:
+      swordmaster_games = int(stats["swordmaster_games"])
+      high_council_games = int(stats["high_council_games"])
+      bot_summary["diagnostics"] = {
             "average_field_visits": {
                 space: stats["field_visit_sum"][space] / games
                 for space in BOARD_SPACE_NAMES
@@ -494,8 +625,8 @@ def main(argv: list[str]) -> None:
                 if high_council_games
                 else None
             ),
-        },
-    }
+        }
+    summary["per_bot"][label] = bot_summary
   print(json.dumps(summary, indent=2, sort_keys=True))
 
 

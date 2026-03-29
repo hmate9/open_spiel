@@ -252,9 +252,17 @@ if (OPEN_SPIEL_BUILD_WITH_LIBNOP)
   add_subdirectory(libnop)
 endif()
 if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
-  list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
+  # Prefer an explicit CMAKE_PREFIX_PATH or installed Torch package, but keep
+  # the vendored libtorch layout working when present.
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
+  endif()
   find_package(Torch REQUIRED)
-  add_subdirectory(libtorch)
+  # Some checkouts use the system or Python-installed Torch package directly
+  # and do not vendor an open_spiel/libtorch CMake subproject.
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/CMakeLists.txt")
+    add_subdirectory(libtorch)
+  endif()
   include_directories(${TORCH_INCLUDE_DIRS})
   # Use following to link your_target_executable with torch libraries:
   # target_link_libraries(your_target_executable ${TORCH_LIBRARIES})

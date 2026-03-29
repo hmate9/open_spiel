@@ -54,6 +54,10 @@ Action FindActionContaining(const State& state, const std::string& needle) {
   SpielFatalError(absl::StrCat("Missing action containing: ", needle));
 }
 
+void SyncStateForTest(DuneImperiumState* state) {
+  state->RebuildDerivedStateCaches();
+}
+
 void SetupAndSerializationSmokeTest() {
   std::shared_ptr<const Game> game = LoadGame("dune_imperium");
   auto* dune_game = open_spiel::down_cast<const DuneImperiumGame*>(game.get());
@@ -118,6 +122,7 @@ void DispatchEnvoyEnablesFactionSpacesTest() {
   dune_state->players_[0].agents_used = 0;
   dune_state->players_[0].agents_total = 2;
   for (auto& counts : dune_state->space_agent_counts_) counts.fill(0);
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "PlayPlotIntrigue"));
   SPIEL_CHECK_TRUE(dune_state->players_[0].dispatch_envoy_active);
@@ -141,6 +146,7 @@ void UrgentMissionRecallsAnAgentTest() {
   dune_state->players_[0].agents_used = 1;
   for (auto& counts : dune_state->space_agent_counts_) counts.fill(0);
   dune_state->space_agent_counts_[13][0] = 1;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "PlayPlotIntrigue"));
   state->ApplyAction(FindActionContaining(*state, "ChooseSpace[Arrakeen]"));
@@ -164,6 +170,7 @@ void BypassProtocolAcquiresToDeckTest() {
   dune_state->players_[0].discard.clear();
   dune_state->imperium_row_.fill(-1);
   dune_state->imperium_row_[0] = chani;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "PlayPlotIntrigue"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kBypassProtocol);
@@ -188,6 +195,7 @@ void ShiftingAllegiancesCanPickDifferentSourceAndTargetTest() {
   dune_state->players_[0].influence[static_cast<int>(Faction::kEmperor)] = 1;
   dune_state->players_[0].agents_used = 0;
   dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Secure Contract"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ ==
@@ -216,6 +224,7 @@ void DemandRespectRequiresExplicitWinnerChoiceTest() {
   dune_state->players_[0].troops_conflict = 2;
   dune_state->players_[1].troops_conflict = 1;
   dune_state->players_[2].troops_conflict = 0;
+  SyncStateForTest(dune_state);
 
   dune_state->ResolveConflict();
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kDemandRespect);
@@ -243,6 +252,7 @@ void TestOfHumanityPromptsOpponentsTest() {
   dune_state->players_[1].troops_conflict = 0;
   dune_state->players_[2].hand.clear();
   dune_state->players_[2].troops_conflict = 1;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Hall of Oratory"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kTestOfHumanity);
@@ -270,6 +280,7 @@ void TheVoiceChoosesBlockedSpaceTest() {
   dune_state->players_[0].hand = {the_voice};
   dune_state->players_[0].agents_used = 0;
   dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Secure Contract"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kTheVoiceSpace);
@@ -291,6 +302,7 @@ void SellMelangeChoosesAmountTest() {
   dune_state->players_[0].spice = 5;
   dune_state->players_[0].agents_used = 0;
   dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Sell Melange"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ ==
@@ -315,6 +327,7 @@ void CombatDeploymentIsExplicitChoiceTest() {
   dune_state->players_[0].water = 0;
   dune_state->players_[0].agents_used = 0;
   dune_state->players_[0].agents_total = 2;
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Arrakeen"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ == PendingDecisionType::kCombatDeploy);
@@ -338,6 +351,7 @@ void EmptyMandatoryTrashChoiceFallsBackToNoOpTest() {
   dune_state->players_[0].hand.clear();
   dune_state->players_[0].discard.clear();
   dune_state->players_[0].played_agent_cards.clear();
+  SyncStateForTest(dune_state);
 
   const std::vector<Action> actions = state->LegalActions();
   SPIEL_CHECK_EQ(actions.size(), 1);
@@ -364,6 +378,7 @@ void HelenaIgnoresOnlyCityAndLandsraadOccupancyTest() {
   for (auto& counts : dune_state->space_agent_counts_) counts.fill(0);
   dune_state->space_agent_counts_[11][1] = 1;  // Hall of Oratory: Landsraad.
   dune_state->space_agent_counts_[20][1] = 1;  // Secure Contract: Spice Trade.
+  SyncStateForTest(dune_state);
 
   const std::vector<Action> actions = state->LegalActions();
   const bool can_use_hall = std::any_of(actions.begin(), actions.end(), [&](Action action) {
@@ -397,6 +412,7 @@ void KwisatzMovesExistingAgentTest() {
   for (auto& counts : dune_state->space_agent_counts_) counts.fill(0);
   dune_state->space_agent_counts_[11][0] = 1;  // Hall of Oratory.
   dune_state->space_agent_counts_[20][0] = 1;  // Secure Contract.
+  SyncStateForTest(dune_state);
 
   state->ApplyAction(FindActionContaining(*state, "space=Carthag"));
   SPIEL_CHECK_TRUE(dune_state->pending_decision_ ==
@@ -424,6 +440,7 @@ void ConflictTieForSecondGetsThirdRewardTest() {
   dune_state->players_[0].troops_conflict = 2;
   dune_state->players_[1].troops_conflict = 1;
   dune_state->players_[2].troops_conflict = 1;
+  SyncStateForTest(dune_state);
 
   dune_state->ResolveConflict();
   SPIEL_CHECK_EQ(dune_state->players_[1].spice, 1);
@@ -442,6 +459,7 @@ void ToTheVictoryAutoPlaysForUniqueWinnerTest() {
   dune_state->players_[0].troops_conflict = 2;
   dune_state->players_[1].troops_conflict = 1;
   dune_state->players_[2].troops_conflict = 0;
+  SyncStateForTest(dune_state);
 
   dune_state->ResolveConflict();
   SPIEL_CHECK_TRUE(dune_state->players_[0].intrigue.empty());
@@ -491,6 +509,7 @@ void ResamplePreservesInfoStateAndVariesHiddenStateTest() {
   dune_state->intrigue_deck_ = {
       FindCardIndex("Guild Authorization", CardType::kIntrigue),
       FindCardIndex("Demand Respect", CardType::kIntrigue)};
+  SyncStateForTest(dune_state);
 
   const std::string info_state = state->InformationStateString(1);
   const std::string observation = state->ObservationString(1);
@@ -538,6 +557,7 @@ void PaulTopDeckKnowledgeSurvivesResampleTest() {
                                   FindCardIndex("Diplomacy", CardType::kOther),
                                   FindCardIndex("Reconnaissance",
                                                 CardType::kOther)};
+  SyncStateForTest(dune_state);
 
   std::unique_ptr<State> sampled =
       dune_state->ResampleFromInfostate(0, []() { return 0.0; });

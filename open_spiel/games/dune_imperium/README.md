@@ -124,9 +124,15 @@ the checkpoint-guided path now defaults to the native C++ backend and exports
 To enable the native guided backend, build `pyspiel` with libtorch:
 
 ```bash
-OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON cmake -S open_spiel -B build-opt -DBUILD_TYPE=Release
+OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON cmake -S open_spiel -B build-opt \
+  -DBUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')"
 cmake --build build-opt --target pyspiel dune_imperium_test -j4
 ```
+
+The Dune guided backend does not require a vendored `open_spiel/libtorch`
+directory anymore. The recommended path is to point CMake at the locally
+installed PyTorch package, as above.
 
 Measure raw search throughput without writing shards:
 
@@ -137,6 +143,32 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_b
   --max_world_samples=16 \
   --evaluator_type=heuristic
 ```
+
+The benchmark and self-play JSON summaries now include a `dune_perf_stats`
+section with cumulative timings for `Clone`, `ResampleFromInfostate`,
+`LegalActions`, `ApplyAction`, `ObservationHash`, `InformationStateHash`, and
+`ObservationTensor`. That makes it possible to track where single-thread time
+is actually going after each optimization pass instead of treating throughput as
+one opaque number.
+
+To collect 3-run medians plus a hotspot table and optional history file:
+
+```bash
+PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_perf_report.py \
+  --mode=benchmark \
+  --repeat=3 \
+  --output_json=/tmp/dune_benchmark_perf.json \
+  --output_markdown=/tmp/dune_benchmark_perf.md \
+  --history_jsonl=/tmp/dune_benchmark_perf_history.jsonl \
+  -- \
+  --num_games=100 \
+  --max_simulations=512 \
+  --max_world_samples=16 \
+  --evaluator_type=heuristic
+```
+
+For self-play runs, forward the usual self-play flags after `--`. The harness
+will place each repeated run in its own output directory automatically.
 
 Train a distilled student policy from the generated shards:
 
@@ -156,14 +188,34 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --output_dir=/tmp/dune_imperium_guided_round_2 \
   --evaluator_type=checkpoint \
   --policy_checkpoint=/tmp/dune_imperium_policy.pt \
-  --guided_backend=auto \
-  --device=auto \
+  --guided_backend=cpp \
+  --device=mps \
   --num_games=1000 \
   --games_per_shard=100 \
   --max_simulations=512 \
   --max_world_samples=16 \
+  --guided_batch_size=4 \
+  --guided_threads=1 \
+  --concurrent_games=10 \
   --guided_child_selection_policy=puct
 ```
+
+On the Apple M4 Pro development machine used for this repo, the fastest tested
+checkpoint-guided self-play settings were:
+
+- `--guided_backend=cpp`
+- `--device=mps`
+- `--guided_batch_size=4`
+- `--guided_threads=1`
+- `--concurrent_games=10`
+- `--hidden_sizes=512,512,512` during training for subsequent checkpoints
+
+That configuration ran materially faster than both the Python-guided path and
+the native single-game path because it kept one shared TorchScript evaluator
+fed by several in-flight searches without paying the old millisecond-scale
+batch wait penalty. On this machine, a `512x3` checkpoint also ran the later
+`64`-simulation guided self-play phase about `27%` faster than the older
+`1024x4` checkpoint shape.
 
 Export the best validation checkpoint directly as TorchScript during training:
 
@@ -171,6 +223,7 @@ Export the best validation checkpoint directly as TorchScript during training:
 PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
   --dataset_dir=/tmp/dune_imperium_ismcts \
   --output_path=/tmp/dune_imperium_policy.pt \
+  --hidden_sizes=512,512,512 \
   --torchscript_output_path=/tmp/dune_imperium_policy.ts.pt
 ```
 
@@ -187,8 +240,17 @@ Evaluate a checkpoint-guided search bot directly:
 ```bash
 PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_eval.py \
   --lineup=guided:/tmp/dune_imperium_policy.pt:512,ismcts:512,student:/tmp/dune_imperium_policy.pt \
-  --games_per_rotation=100
+  --games_per_rotation=100 \
+  --concurrent_games=10 \
+  --collect_diagnostics=false
 ```
+
+The detailed evaluation diagnostics are useful when you want per-bot field
+visit and VP-source breakdowns, but they serialize and parse the game state on
+every move. For throughput-focused eval runs, disable them with
+`--collect_diagnostics=false`. The evaluation entrypoint also supports
+`--concurrent_games` so multiple games can share one native guided evaluator
+and batch checkpoint inference the same way the optimized self-play path does.
 
 Bot spec formats for `dune_imperium_eval.py`:
 
@@ -226,17 +288,35 @@ One practical loop from the repo root is:
 
 The runner above builds `Release`, resumes from the latest completed round under
 `/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
-until interrupted. It also fans self-play out across 4 worker processes by
-default, and the trainer loads shard files recursively from those worker
-subdirectories. The terminal output is centralized at the round level, so you
-should see progress lines like `completed_games=312/1000` instead of per-worker
-local counters. Common overrides:
+until interrupted. The runner is now tuned for a single MPS-backed self-play
+process with native libtorch guidance, `guided_batch_size=4`, and
+`guided_concurrent_games=10`, and `model_hidden_sizes=512,512,512`, while
+still pinning BLAS / OpenMP style thread counts to `1` for the Python stages.
+In the default single-worker mode, self-play runs in the foreground so `Ctrl+C`
+or an SSH hangup stops the active work instead of leaving background worker
+processes behind. If the next round directory already exists, the runner checks
+whether the self-play dataset is complete: completed datasets are reused for
+retraining, while incomplete ones are archived to
+`round_XXXX.partial.<unix_timestamp>` before that round is regenerated. The
+training step now exports the next round's TorchScript sidecar immediately so
+the following guided phase does not waste time re-exporting it. When evaluation
+is enabled, the runner now defaults to
+`EVAL_CONCURRENT_GAMES=10`, `EVAL_DEVICE=mps`, `EVAL_STUDENT_DEVICE=cpu`, and
+`EVAL_COLLECT_DIAGNOSTICS=0` so the evaluation phase avoids the old
+serialization-heavy path, keeps the student seat off the shared MPS device, and
+only re-enables diagnostics if you explicitly ask for them.
+Common overrides:
 
 ```bash
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \
-SELFPLAY_WORKERS=4 SELFPLAY_DEVICE=cpu \
-BOOTSTRAP_MAX_SIMULATIONS=512 GUIDED_MAX_SIMULATIONS=64 \
-SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 EVAL_GAMES_PER_ROTATION=50 \
+SELFPLAY_WORKERS=1 BUILD_JOBS=12 OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON \
+LIBTORCH_CMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \
+SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_BATCH_SIZE=4 GUIDED_THREADS=1 \
+GUIDED_CONCURRENT_GAMES=10 MODEL_HIDDEN_SIZES=512,512,512 EVAL_DEVICE=mps \
+EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
+BOOTSTRAP_MAX_SIMULATIONS=512 \
+GUIDED_MAX_SIMULATIONS=64 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 \
+EVAL_GAMES_PER_ROTATION=50 \
 ./open_spiel/games/dune_imperium/run_expert_iteration.sh
 ```
 
@@ -277,11 +357,15 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --output_dir="$ROUND2_DATA" \
   --evaluator_type=checkpoint \
   --policy_checkpoint="$ROUND1_CKPT" \
-  --device=auto \
+  --guided_backend=cpp \
+  --device=mps \
   --num_games=1000 \
   --games_per_shard=100 \
   --max_simulations=64 \
   --max_world_samples=16 \
+  --guided_batch_size=4 \
+  --guided_threads=1 \
+  --concurrent_games=10 \
   --guided_child_selection_policy=puct
 ```
 
@@ -311,14 +395,21 @@ Use a fresh `--output_dir` each round. The shard writer starts at
 - `base_game_cards.{h,cc}`: generated immutable C++ tables.
 - `base_game_setup.{h,cc}`: helpers for materialized base-game decks and
   leader defaults.
+- `torchscript_evaluator.{h,cc}`: native TorchScript checkpoint evaluator with
+  shared batching, cache stats, and per-stage timing instrumentation for the
+  guided ISMCTS path.
 - `open_spiel/python/examples/dune_imperium_policy_lib.py`: shared model,
   masking, checkpoint, and bot helpers for the Dune learning pipeline.
 - `open_spiel/python/examples/dune_imperium_ismcts_selfplay.py`: writes
-  compressed ISMCTS expert shards for the fixed 3-player training setup.
+  compressed ISMCTS expert shards for the fixed 3-player training setup,
+  including the shared-evaluator concurrent native guided mode.
 - `open_spiel/python/examples/dune_imperium_policy_train.py`: trains a
   policy/value network from the self-play shards.
 - `open_spiel/python/examples/dune_imperium_eval.py`: runs seat-rotated
   3-player evaluation for random, ISMCTS, and distilled student bots.
+- `open_spiel/games/dune_imperium/run_expert_iteration.sh`: end-to-end expert
+  iteration loop with native guided-backend preflight checks and machine-tuned
+  self-play defaults.
 - `*_test.cc`: validation for content totals, setup helpers, and the game
   module.
 

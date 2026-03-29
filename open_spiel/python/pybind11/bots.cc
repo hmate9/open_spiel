@@ -156,6 +156,21 @@ void init_pyspiel_bots(py::module& m) {
              out["avg"] = stats.Avg();
              out["std_dev"] = stats.StdDev();
              return out;
+           })
+      .def("timing_stats",
+           [](open_spiel::dune_imperium::DuneImperiumTorchScriptEvaluator&
+                  evaluator) {
+             py::dict out;
+             for (const auto& [name, stats] : evaluator.TimingStats()) {
+               py::dict item;
+               item["num"] = stats.Num();
+               item["min"] = stats.Min();
+               item["max"] = stats.Max();
+               item["avg"] = stats.Avg();
+               item["std_dev"] = stats.StdDev();
+               out[py::str(name)] = item;
+             }
+             return out;
            });
   py::class_<algorithms::RandomRolloutEvaluator, algorithms::Evaluator,
              std::shared_ptr<algorithms::RandomRolloutEvaluator>>(
@@ -164,9 +179,63 @@ void init_pyspiel_bots(py::module& m) {
   m.def("make_dune_imperium_heuristic_evaluator",
         &open_spiel::dune_imperium::MakeDuneImperiumHeuristicEvaluator,
         "Creates the fast C++ heuristic evaluator for Dune: Imperium.");
+  m.def("get_dune_imperium_perf_stats",
+        []() {
+          const auto counter_to_dict =
+              [](const open_spiel::dune_imperium::DunePerfCounterSnapshot&
+                     counter) {
+                py::dict out;
+                out["calls"] = counter.calls;
+                out["total_seconds"] = counter.total_seconds;
+                out["average_microseconds"] = counter.average_microseconds;
+                return out;
+              };
+          const open_spiel::dune_imperium::DunePerfStatsSnapshot snapshot =
+              open_spiel::dune_imperium::GetDuneImperiumPerfStats();
+          py::dict out;
+          out["clone"] = counter_to_dict(snapshot.clone);
+          out["resample_from_infostate"] =
+              counter_to_dict(snapshot.resample_from_infostate);
+          out["legal_actions"] = counter_to_dict(snapshot.legal_actions);
+          out["apply_action"] = counter_to_dict(snapshot.apply_action);
+          out["information_state_hash"] =
+              counter_to_dict(snapshot.information_state_hash);
+          out["observation_hash"] =
+              counter_to_dict(snapshot.observation_hash);
+          out["observation_tensor"] =
+              counter_to_dict(snapshot.observation_tensor);
+          return out;
+        },
+        "Returns cumulative Dune: Imperium engine perf counters.");
+  m.def("reset_dune_imperium_perf_stats",
+        &open_spiel::dune_imperium::ResetDuneImperiumPerfStats,
+        "Resets cumulative Dune: Imperium engine perf counters.");
+  m.def("dune_imperium_perf_enabled",
+        &open_spiel::dune_imperium::DuneImperiumPerfEnabled,
+        "Returns whether native Dune perf counters are enabled.");
+  m.def("set_dune_imperium_perf_enabled",
+        &open_spiel::dune_imperium::SetDuneImperiumPerfEnabled,
+        py::arg("enabled"),
+        "Enables or disables native Dune perf counters.");
   m.def("dune_imperium_torchscript_enabled",
         &open_spiel::dune_imperium::DuneImperiumTorchScriptEnabled,
         "Returns whether pyspiel was built with Dune TorchScript support.");
+  m.def(
+      "dune_imperium_guided_evaluator_cache_key",
+      [](const State& state) {
+        const auto* dune_state =
+            dynamic_cast<const open_spiel::dune_imperium::DuneImperiumState*>(
+                &state);
+        SPIEL_CHECK_TRUE(dune_state != nullptr);
+        const std::array<uint64_t, 2> key =
+            dune_state->GuidedEvaluatorCacheKey();
+        py::tuple out(2);
+        out[0] = py::int_(key[0]);
+        out[1] = py::int_(key[1]);
+        return out;
+      },
+      py::arg("state"),
+      "Returns the native Dune guided-evaluator cache key for a state.");
   m.def("make_dune_imperium_torchscript_evaluator",
         [](std::shared_ptr<const Game> game, const std::string& torchscript_path,
            const std::string& device, int batch_size, int threads,
@@ -236,12 +305,17 @@ void init_pyspiel_bots(py::module& m) {
            py::arg("allow_inconsistent_action_sets") = false,
            py::arg("child_selection_policy") =
                algorithms::ChildSelectionPolicy::UCT)
-      .def("step", &algorithms::ISMCTSBot::Step)
+      .def("step", &algorithms::ISMCTSBot::Step,
+           py::call_guard<py::gil_scoped_release>())
       .def("provides_policy", &algorithms::MCTSBot::ProvidesPolicy)
-      .def("get_policy", &algorithms::ISMCTSBot::GetPolicy)
-      .def("step_with_policy", &algorithms::ISMCTSBot::StepWithPolicy)
-      .def("restart", &algorithms::ISMCTSBot::Restart)
-      .def("restart_at", &algorithms::ISMCTSBot::RestartAt);
+      .def("get_policy", &algorithms::ISMCTSBot::GetPolicy,
+           py::call_guard<py::gil_scoped_release>())
+      .def("step_with_policy", &algorithms::ISMCTSBot::StepWithPolicy,
+           py::call_guard<py::gil_scoped_release>())
+      .def("restart", &algorithms::ISMCTSBot::Restart,
+           py::call_guard<py::gil_scoped_release>())
+      .def("restart_at", &algorithms::ISMCTSBot::RestartAt,
+           py::call_guard<py::gil_scoped_release>());
   m.def("make_dune_imperium_guided_ismcts_bot",
         [](int seed, std::shared_ptr<Evaluator> evaluator, double uct_c,
            int max_simulations, int max_world_samples,

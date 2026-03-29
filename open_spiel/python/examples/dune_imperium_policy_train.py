@@ -51,6 +51,11 @@ flags.DEFINE_integer("seed", 20260328, "Random seed for train/validation split."
 flags.DEFINE_string("device", "auto", "Training device: auto, cpu, cuda, or mps.")
 flags.DEFINE_integer("batch_size", 1024, "Mini-batch size.")
 flags.DEFINE_integer("epochs", 50, "Maximum number of training epochs.")
+flags.DEFINE_string(
+    "hidden_sizes",
+    "1024,1024,1024,1024",
+    "Comma-separated hidden layer sizes for the distilled policy net.",
+)
 flags.DEFINE_float("learning_rate", 3e-4, "AdamW learning rate.")
 flags.DEFINE_float("weight_decay", 1e-4, "AdamW weight decay.")
 flags.DEFINE_float("value_weight", 0.25, "Multiplier for the value loss.")
@@ -223,13 +228,16 @@ def main(argv: list[str]) -> None:
   dataset = load_shards(dataset_dir)
   observation_size = int(dataset["observation_size"][0])
   num_actions = int(dataset["num_actions"][0])
+  hidden_sizes = dune_lib.parse_hidden_sizes(FLAGS.hidden_sizes)
   train_loader, val_loader, value_mean, value_std, total_examples = build_dataloaders(
       dataset, device
   )
 
   torch.manual_seed(FLAGS.seed)
   model = dune_lib.DunePolicyNet(
-      observation_size=observation_size, num_actions=num_actions
+      observation_size=observation_size,
+      num_actions=num_actions,
+      hidden_sizes=hidden_sizes,
   ).to(device)
   optimizer = torch.optim.AdamW(
       model.parameters(),
@@ -330,6 +338,8 @@ def main(argv: list[str]) -> None:
       "output_path": str(output_path),
       "torchscript_output_path": "",
       "examples": int(total_examples),
+      "hidden_sizes": list(hidden_sizes),
+      "parameter_count": dune_lib.count_parameters(model),
       "best_epoch": best_epoch,
       "best_val_loss": best_val_loss,
       "value_mean": value_mean,

@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <chrono>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -67,6 +69,73 @@ H AbslHashValue(H h, const DunePlayerState& player) {
 namespace {
 
 using json = nlohmann::json;
+
+enum class PerfMetric {
+  kClone = 0,
+  kResampleFromInfostate = 1,
+  kLegalActions = 2,
+  kApplyAction = 3,
+  kInformationStateHash = 4,
+  kObservationHash = 5,
+  kObservationTensor = 6,
+  kCount = 7,
+};
+
+struct PerfCounterState {
+  std::atomic<int64_t> calls{0};
+  std::atomic<int64_t> total_nanos{0};
+};
+
+std::array<PerfCounterState, static_cast<int>(PerfMetric::kCount)>&
+PerfCounters() {
+  static auto* counters =
+      new std::array<PerfCounterState, static_cast<int>(PerfMetric::kCount)>();
+  return *counters;
+}
+
+std::atomic<bool>& PerfCountersEnabled() {
+  static auto* enabled = new std::atomic<bool>(false);
+  return *enabled;
+}
+
+DunePerfCounterSnapshot SnapshotMetric(PerfMetric metric) {
+  const PerfCounterState& counter = PerfCounters()[static_cast<int>(metric)];
+  const int64_t calls = counter.calls.load(std::memory_order_relaxed);
+  const int64_t total_nanos =
+      counter.total_nanos.load(std::memory_order_relaxed);
+  DunePerfCounterSnapshot snapshot;
+  snapshot.calls = calls;
+  snapshot.total_seconds = static_cast<double>(total_nanos) * 1e-9;
+  snapshot.average_microseconds =
+      calls == 0 ? 0.0 : static_cast<double>(total_nanos) / calls * 1e-3;
+  return snapshot;
+}
+
+class ScopedPerfTimer {
+ public:
+  explicit ScopedPerfTimer(PerfMetric metric)
+      : enabled_(PerfCountersEnabled().load(std::memory_order_relaxed)),
+        metric_(metric) {
+    if (enabled_) {
+      start_ = std::chrono::steady_clock::now();
+    }
+  }
+
+  ~ScopedPerfTimer() {
+    if (!enabled_) return;
+    const int64_t elapsed_nanos = std::chrono::duration_cast<
+        std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start_)
+                                      .count();
+    PerfCounterState& counter = PerfCounters()[static_cast<int>(metric_)];
+    counter.calls.fetch_add(1, std::memory_order_relaxed);
+    counter.total_nanos.fetch_add(elapsed_nanos, std::memory_order_relaxed);
+  }
+
+ private:
+  bool enabled_;
+  PerfMetric metric_;
+  std::chrono::steady_clock::time_point start_;
+};
 
 enum class SpaceGroup {
   kEmperor = 0,
@@ -171,6 +240,24 @@ using SpaceMask = uint32_t;
 constexpr SpaceMask SpaceBit(SpaceId space) {
   return static_cast<SpaceMask>(1u) << static_cast<int>(space);
 }
+
+constexpr SpaceMask kAllBoardSpaceMask =
+    (static_cast<SpaceMask>(1u) << kNumBoardSpaces) - 1u;
+constexpr SpaceMask kHelenaOpenSpaceMask =
+    SpaceBit(kHighCouncil) | SpaceBit(kMentat) | SpaceBit(kRallyTroops) |
+    SpaceBit(kHallOfOratory) | SpaceBit(kSwordmaster) | SpaceBit(kArrakeen) |
+    SpaceBit(kCarthag) | SpaceBit(kResearchStation) | SpaceBit(kSietchTabr);
+constexpr SpaceMask kSpiceCost2Mask = SpaceBit(kSelectiveBreeding);
+constexpr SpaceMask kSpiceCost4Mask = SpaceBit(kConspire);
+constexpr SpaceMask kSpiceCost6Mask = SpaceBit(kHeighliner);
+constexpr SpaceMask kWaterCost1Mask =
+    SpaceBit(kHardyWarriors) | SpaceBit(kHaggaBasin);
+constexpr SpaceMask kWaterCost2Mask =
+    SpaceBit(kResearchStation) | SpaceBit(kGreatFlat);
+constexpr SpaceMask kSolariCost2Mask = SpaceBit(kMentat);
+constexpr SpaceMask kSolariCost4Mask = SpaceBit(kRallyTroops);
+constexpr SpaceMask kSolariCost5Mask = SpaceBit(kHighCouncil);
+constexpr SpaceMask kSolariCost8Mask = SpaceBit(kSwordmaster);
 
 constexpr bool kCheckResampleInvariants =
 #ifdef NDEBUG
@@ -311,6 +398,7 @@ int NextUnrevealedPlayer(const DuneImperiumState& state, int player);
 bool HasAnyRemainingAgentPlacement(const DuneImperiumState& state, int player);
 bool IsPaul(const DunePlayerState& player);
 bool IsBaronVladimir(const DunePlayerState& player);
+bool IsDukeLeto(const DunePlayerState& player);
 bool IsSpaceAvailableToPlayer(const DuneImperiumState& state, int player,
                               int card_index, SpaceId space);
 void CompleteAgentAction(DuneImperiumState& state, int player, int card_index,
@@ -360,19 +448,56 @@ std::string CanonicalizeLeaderToken(absl::string_view text) {
 }
 
 int TotalAgentsAtSpace(const DuneImperiumState& state, SpaceId space) {
+  const SpaceMask bit = SpaceBit(space);
+  if ((state.occupied_space_mask_ & bit) == 0) return 0;
   return std::accumulate(state.space_agent_counts_[space].begin(),
                          state.space_agent_counts_[space].end(), 0);
 }
 
 int PlayerAgentsAtSpace(const DuneImperiumState& state, int player, SpaceId space) {
+  if ((state.player_agent_space_mask_[player] & SpaceBit(space)) == 0) return 0;
   return state.space_agent_counts_[space][player];
 }
 
 bool HasEnemyAgentAtSpace(const DuneImperiumState& state, int player, SpaceId space) {
-  for (int p = 0; p < state.players_.size(); ++p) {
-    if (p != player && state.space_agent_counts_[space][p] > 0) return true;
+  return (state.enemy_agent_space_mask_[player] & SpaceBit(space)) != 0;
+}
+
+void RefreshAgentPresenceMasksForSpace(DuneImperiumState& state, SpaceId space) {
+  const SpaceMask bit = SpaceBit(space);
+  uint32_t present_mask = 0;
+  for (int p = 0; p < kMaxPlayers; ++p) {
+    if (p < state.players_.size() && state.space_agent_counts_[space][p] > 0) {
+      state.player_agent_space_mask_[p] |= bit;
+      present_mask |= static_cast<uint32_t>(1u) << p;
+    } else {
+      state.player_agent_space_mask_[p] &= ~bit;
+    }
   }
-  return false;
+  if (present_mask != 0) {
+    state.occupied_space_mask_ |= bit;
+  } else {
+    state.occupied_space_mask_ &= ~bit;
+  }
+  for (int p = 0; p < kMaxPlayers; ++p) {
+    if (p < state.players_.size() &&
+        (present_mask & ~(static_cast<uint32_t>(1u) << p)) != 0) {
+      state.enemy_agent_space_mask_[p] |= bit;
+    } else {
+      state.enemy_agent_space_mask_[p] &= ~bit;
+    }
+  }
+}
+
+void IncrementAgentCount(DuneImperiumState& state, int player, SpaceId space) {
+  ++state.space_agent_counts_[space][player];
+  RefreshAgentPresenceMasksForSpace(state, space);
+}
+
+void DecrementAgentCount(DuneImperiumState& state, int player, SpaceId space) {
+  SPIEL_CHECK_GT(state.space_agent_counts_[space][player], 0);
+  --state.space_agent_counts_[space][player];
+  RefreshAgentPresenceMasksForSpace(state, space);
 }
 
 std::optional<int> AttrValue(int card_index, absl::string_view group,
@@ -417,21 +542,527 @@ bool HasGroupAttr(int card_index, absl::string_view group,
 }
 
 int FindCardIndexByNameAndType(const char* name, CardType type) {
+  struct CardLookups {
+    std::unordered_map<std::string, int> by_type_and_name;
+    std::unordered_map<std::string, int> by_name;
+  };
   static const auto* lookup = []() {
-    auto* table = new std::unordered_map<std::string, int>();
+    auto* table = new CardLookups();
     const BaseGameManifest& manifest = Manifest();
-    table->reserve(manifest.cards.size());
+    table->by_type_and_name.reserve(manifest.cards.size());
+    table->by_name.reserve(manifest.cards.size());
     for (int i = 0; i < manifest.cards.size(); ++i) {
-      table->emplace(
+      table->by_type_and_name.emplace(
           absl::StrCat(static_cast<int>(manifest.cards[i].type), ":",
                        manifest.cards[i].name),
           i);
+      const std::string key(manifest.cards[i].name);
+      const auto it = table->by_name.find(key);
+      if (it == table->by_name.end()) {
+        table->by_name.emplace(key, i);
+      } else if (it->second != i) {
+        it->second = -1;
+      }
     }
     return table;
   }();
-  const auto it = lookup->find(absl::StrCat(static_cast<int>(type), ":", name));
-  if (it != lookup->end()) return it->second;
+  const auto typed_it = lookup->by_type_and_name.find(
+      absl::StrCat(static_cast<int>(type), ":", name));
+  if (typed_it != lookup->by_type_and_name.end()) return typed_it->second;
+  const auto name_it = lookup->by_name.find(name);
+  if (name_it != lookup->by_name.end() && name_it->second >= 0) {
+    return name_it->second;
+  }
   SpielFatalError(absl::StrCat("Missing Dune card: ", name));
+}
+
+int ControlSpaceForName(absl::string_view card_name);
+
+enum IntrigueFlags : uint8_t {
+  kIntrigueFlagNone = 0,
+  kIntrigueFlagPlot = 1 << 0,
+  kIntrigueFlagCombat = 1 << 1,
+  kIntrigueFlagEndgame = 1 << 2,
+};
+
+struct CardTraits {
+  int persuasion_cost = 0;
+  int reveal_persuasion = 0;
+  int reveal_swords = 0;
+  int reveal_solari = 0;
+  int reveal_spice = 0;
+  int reveal_water = 0;
+  int reveal_intrigue = 0;
+  int on_play_troops = 0;
+  int on_play_solari = 0;
+  int on_play_spice = 0;
+  int on_play_water = 0;
+  int on_play_intrigue = 0;
+  int on_play_draw = 0;
+  int on_play_swords = 0;
+  int control_space = -1;
+  uint8_t intrigue_flags = kIntrigueFlagNone;
+  bool gain_one_influence = false;
+  bool gives_immediate_vp = false;
+  int immediate_vp_amount = 0;
+  std::array<int, kNumFactions> faction_bumps{};
+  std::array<ConflictReward, 3> conflict_rewards{};
+  bool has_conflict_rewards = false;
+};
+
+struct HotCardIds {
+  int allied_armada = -1;
+  int arrakis_liaison = -1;
+  int assassination_mission = -1;
+  int baron_vladimir_harkonnen = -1;
+  int battle_for_arrakeen = -1;
+  int battle_for_carthag = -1;
+  int battle_for_imperial_basin = -1;
+  int bene_gesserit_sister = -1;
+  int bindu_suspension = -1;
+  int bribery = -1;
+  int bypass_protocol = -1;
+  int calculated_hire = -1;
+  int chani = -1;
+  int choam_directorship = -1;
+  int choam_shares = -1;
+  int cloak_and_dagger = -1;
+  int convincing_argument = -1;
+  int corner_the_market = -1;
+  int councilors_dispensation = -1;
+  int count_ilban_richese = -1;
+  int countess_ariana_thorvald = -1;
+  int crysknife = -1;
+  int dagger = -1;
+  int demand_respect = -1;
+  int desert_power = -1;
+  int diplomacy = -1;
+  int double_cross = -1;
+  int dr_yueh = -1;
+  int duncan_idaho = -1;
+  int dune_the_desert_planet = -1;
+  int dispatch_an_envoy = -1;
+  int duke_leto_atreides = -1;
+  int earl_memnon_thorvald = -1;
+  int fedaykin_death_commando = -1;
+  int firm_grip = -1;
+  int foldspace = -1;
+  int fremen_camp = -1;
+  int gene_manipulation = -1;
+  int glossu_the_beast_rabban = -1;
+  int grand_vision = -1;
+  int guild_administrator = -1;
+  int guild_ambassador = -1;
+  int guild_authorization = -1;
+  int guild_bank_raid = -1;
+  int guild_bankers = -1;
+  int gurney_halleck = -1;
+  int gun_thopter = -1;
+  int helena_richese = -1;
+  int imperial_spy = -1;
+  int infiltrate = -1;
+  int know_their_ways = -1;
+  int lady_jessica = -1;
+  int liet_kynes = -1;
+  int machinations = -1;
+  int master_tactician = -1;
+  int missionaria_protectiva = -1;
+  int opulence = -1;
+  int other_memory = -1;
+  int paul_atreides = -1;
+  int plans_within_plans = -1;
+  int poison_snooper = -1;
+  int power_play = -1;
+  int private_army = -1;
+  int rapid_mobilization = -1;
+  int raid_stockpiles = -1;
+  int reconnaissance = -1;
+  int recruitment_mission = -1;
+  int refocus = -1;
+  int reverend_mother_mohiam = -1;
+  int reinforcements = -1;
+  int sardaukar_legion = -1;
+  int scout = -1;
+  int secret_of_the_sisterhood = -1;
+  int seek_allies = -1;
+  int secure_imperial_basin = -1;
+  int shifting_allegiances = -1;
+  int siege_of_arrakeen = -1;
+  int siege_of_carthag = -1;
+  int sietch_reverend_mother = -1;
+  int skirmish_i = -1;
+  int skirmish_ii = -1;
+  int skirmish_iii = -1;
+  int skirmish_iiii = -1;
+  int smugglers_thopter = -1;
+  int sort_through_the_chaos = -1;
+  int spice_hunter = -1;
+  int spice_smugglers = -1;
+  int staged_incident = -1;
+  int test_of_humanity = -1;
+  int terrible_purpose = -1;
+  int the_sleeper_must_awaken = -1;
+  int the_spice_must_flow = -1;
+  int the_voice = -1;
+  int tiebreaker = -1;
+  int urgent_mission = -1;
+  int water_of_life = -1;
+  int water_peddlers_union = -1;
+  int windfall = -1;
+  int worm_riders = -1;
+};
+
+const HotCardIds& HotCards() {
+  static const auto* ids = []() {
+    auto* hot = new HotCardIds();
+    hot->allied_armada = FindCardIndexByNameAndType("Allied Armada", CardType::kIntrigue);
+    hot->arrakis_liaison = FindCardIndexByNameAndType("Arrakis Liaison", CardType::kOther);
+    hot->assassination_mission = FindCardIndexByNameAndType("Assassination Mission", CardType::kImperium);
+    hot->baron_vladimir_harkonnen = FindCardIndexByNameAndType("Baron Vladimir Harkonnen", CardType::kLeader);
+    hot->battle_for_arrakeen = FindCardIndexByNameAndType("Battle For Arrakeen", CardType::kConflict);
+    hot->battle_for_carthag = FindCardIndexByNameAndType("Battle For Carthag", CardType::kConflict);
+    hot->battle_for_imperial_basin = FindCardIndexByNameAndType("Battle For Imperial Basin", CardType::kConflict);
+    hot->bene_gesserit_sister = FindCardIndexByNameAndType("Bene Gesserit Sister", CardType::kImperium);
+    hot->bindu_suspension = FindCardIndexByNameAndType("Bindu Suspension", CardType::kIntrigue);
+    hot->bribery = FindCardIndexByNameAndType("Bribery", CardType::kIntrigue);
+    hot->bypass_protocol = FindCardIndexByNameAndType("Bypass Protocol", CardType::kIntrigue);
+    hot->calculated_hire = FindCardIndexByNameAndType("Calculated Hire", CardType::kIntrigue);
+    hot->chani = FindCardIndexByNameAndType("Chani", CardType::kImperium);
+    hot->choam_directorship = FindCardIndexByNameAndType("CHOAM Directorship", CardType::kImperium);
+    hot->choam_shares = FindCardIndexByNameAndType("CHOAM Shares", CardType::kIntrigue);
+    hot->cloak_and_dagger = FindCardIndexByNameAndType("Cloak And Dagger", CardType::kConflict);
+    hot->convincing_argument = FindCardIndexByNameAndType("Convincing Argument", CardType::kOther);
+    // The generated base-game manifest currently spells this intrigue as
+    // "Corner The Marker"; keep the lookup aligned with the canonical data.
+    hot->corner_the_market = FindCardIndexByNameAndType("Corner The Marker", CardType::kIntrigue);
+    hot->councilors_dispensation = FindCardIndexByNameAndType("Councilor's Dispensation", CardType::kIntrigue);
+    hot->count_ilban_richese = FindCardIndexByNameAndType("Count Ilban Richese", CardType::kLeader);
+    hot->countess_ariana_thorvald = FindCardIndexByNameAndType("Countess Ariana Thorvald", CardType::kLeader);
+    hot->crysknife = FindCardIndexByNameAndType("Crysknife", CardType::kImperium);
+    hot->dagger = FindCardIndexByNameAndType("Dagger", CardType::kOther);
+    hot->demand_respect = FindCardIndexByNameAndType("Demand Respect", CardType::kIntrigue);
+    hot->desert_power = FindCardIndexByNameAndType("Desert Power", CardType::kConflict);
+    hot->diplomacy = FindCardIndexByNameAndType("Diplomacy", CardType::kImperium);
+    hot->double_cross = FindCardIndexByNameAndType("Double Cross", CardType::kIntrigue);
+    hot->dr_yueh = FindCardIndexByNameAndType("Dr. Yueh", CardType::kImperium);
+    hot->dispatch_an_envoy = FindCardIndexByNameAndType("Dispatch an Envoy", CardType::kIntrigue);
+    hot->duncan_idaho = FindCardIndexByNameAndType("Duncan Idaho", CardType::kImperium);
+    hot->dune_the_desert_planet = FindCardIndexByNameAndType("Dune, The Desert Planet", CardType::kImperium);
+    hot->duke_leto_atreides = FindCardIndexByNameAndType("Duke Leto Atreides", CardType::kLeader);
+    hot->earl_memnon_thorvald = FindCardIndexByNameAndType("Earl Memnon Thorvald", CardType::kLeader);
+    hot->fedaykin_death_commando = FindCardIndexByNameAndType("Fedaykin Death Commando", CardType::kImperium);
+    hot->firm_grip = FindCardIndexByNameAndType("Firm Grip", CardType::kImperium);
+    hot->foldspace = FindCardIndexByNameAndType("Foldspace", CardType::kOther);
+    hot->fremen_camp = FindCardIndexByNameAndType("Fremen Camp", CardType::kImperium);
+    hot->gene_manipulation = FindCardIndexByNameAndType("Gene Manipulation", CardType::kImperium);
+    hot->glossu_the_beast_rabban = FindCardIndexByNameAndType("Glossu \"The Beast\" Rabban", CardType::kLeader);
+    hot->grand_vision = FindCardIndexByNameAndType("Grand Vision", CardType::kConflict);
+    hot->guild_administrator = FindCardIndexByNameAndType("Guild Administrator", CardType::kImperium);
+    hot->guild_ambassador = FindCardIndexByNameAndType("Guild Ambassador", CardType::kImperium);
+    hot->guild_authorization = FindCardIndexByNameAndType("Guild Authorization", CardType::kIntrigue);
+    hot->guild_bank_raid = FindCardIndexByNameAndType("Guild Bank Raid", CardType::kConflict);
+    hot->guild_bankers = FindCardIndexByNameAndType("Guild Bankers", CardType::kImperium);
+    hot->gurney_halleck = FindCardIndexByNameAndType("Gurney Halleck", CardType::kImperium);
+    hot->gun_thopter = FindCardIndexByNameAndType("Gun Thopter", CardType::kImperium);
+    hot->helena_richese = FindCardIndexByNameAndType("Helena Richese", CardType::kLeader);
+    hot->imperial_spy = FindCardIndexByNameAndType("Imperial Spy", CardType::kImperium);
+    hot->infiltrate = FindCardIndexByNameAndType("Infiltrate", CardType::kIntrigue);
+    hot->know_their_ways = FindCardIndexByNameAndType("Know Their Ways", CardType::kIntrigue);
+    hot->lady_jessica = FindCardIndexByNameAndType("Lady Jessica", CardType::kImperium);
+    hot->liet_kynes = FindCardIndexByNameAndType("Liet Kynes", CardType::kImperium);
+    hot->machinations = FindCardIndexByNameAndType("Machinations", CardType::kConflict);
+    hot->master_tactician = FindCardIndexByNameAndType("Master Tactician", CardType::kIntrigue);
+    hot->missionaria_protectiva = FindCardIndexByNameAndType("Missionaria Protectiva", CardType::kImperium);
+    hot->opulence = FindCardIndexByNameAndType("Opulence", CardType::kImperium);
+    hot->other_memory = FindCardIndexByNameAndType("Other Memory", CardType::kImperium);
+    hot->paul_atreides = FindCardIndexByNameAndType("Paul Atreides", CardType::kLeader);
+    hot->plans_within_plans = FindCardIndexByNameAndType("Plans Within Plans", CardType::kIntrigue);
+    hot->poison_snooper = FindCardIndexByNameAndType("Poison Snooper", CardType::kIntrigue);
+    hot->power_play = FindCardIndexByNameAndType("Power Play", CardType::kImperium);
+    hot->private_army = FindCardIndexByNameAndType("Private Army", CardType::kIntrigue);
+    hot->rapid_mobilization = FindCardIndexByNameAndType("Rapid Mobilization", CardType::kIntrigue);
+    hot->raid_stockpiles = FindCardIndexByNameAndType("Raid Stockpiles", CardType::kConflict);
+    hot->reconnaissance = FindCardIndexByNameAndType("Reconnaissance", CardType::kOther);
+    hot->recruitment_mission = FindCardIndexByNameAndType("Recruitment Mission", CardType::kIntrigue);
+    hot->refocus = FindCardIndexByNameAndType("Refocus", CardType::kIntrigue);
+    hot->reverend_mother_mohiam = FindCardIndexByNameAndType("Reverend Mother Mohiam", CardType::kImperium);
+    hot->reinforcements = FindCardIndexByNameAndType("Reinforcements", CardType::kIntrigue);
+    hot->sardaukar_legion = FindCardIndexByNameAndType("Sardaukar Legion", CardType::kImperium);
+    hot->scout = FindCardIndexByNameAndType("Scout", CardType::kImperium);
+    hot->secret_of_the_sisterhood = FindCardIndexByNameAndType("Secret of the Sisterhood", CardType::kIntrigue);
+    hot->seek_allies = FindCardIndexByNameAndType("Seek Allies", CardType::kImperium);
+    hot->secure_imperial_basin = FindCardIndexByNameAndType("Secure Imperial Basin", CardType::kConflict);
+    hot->shifting_allegiances = FindCardIndexByNameAndType("Shifting Allegiances", CardType::kImperium);
+    hot->siege_of_arrakeen = FindCardIndexByNameAndType("Siege Of Arrakeen", CardType::kConflict);
+    hot->siege_of_carthag = FindCardIndexByNameAndType("Siege Of Carthag", CardType::kConflict);
+    hot->sietch_reverend_mother = FindCardIndexByNameAndType("Sietch Reverend Mother", CardType::kImperium);
+    hot->skirmish_i = FindCardIndexByNameAndType("Skirmish I", CardType::kConflict);
+    hot->skirmish_ii = FindCardIndexByNameAndType("Skirmish II", CardType::kConflict);
+    hot->skirmish_iii = FindCardIndexByNameAndType("Skirmish III", CardType::kConflict);
+    hot->skirmish_iiii = FindCardIndexByNameAndType("Skirmish IIII", CardType::kConflict);
+    hot->smugglers_thopter = FindCardIndexByNameAndType("Smuggler's Thopter", CardType::kImperium);
+    hot->sort_through_the_chaos = FindCardIndexByNameAndType("Sort Through The Chaos", CardType::kConflict);
+    hot->spice_hunter = FindCardIndexByNameAndType("Spice Hunter", CardType::kImperium);
+    hot->spice_smugglers = FindCardIndexByNameAndType("Spice Smugglers", CardType::kImperium);
+    hot->staged_incident = FindCardIndexByNameAndType("Staged Incident", CardType::kIntrigue);
+    hot->test_of_humanity = FindCardIndexByNameAndType("Test of Humanity", CardType::kImperium);
+    hot->terrible_purpose = FindCardIndexByNameAndType("Terrible Purpose", CardType::kConflict);
+    hot->the_sleeper_must_awaken = FindCardIndexByNameAndType("The Sleeper Must Awaken", CardType::kIntrigue);
+    hot->the_spice_must_flow = FindCardIndexByNameAndType("The Spice Must Flow", CardType::kOther);
+    hot->the_voice = FindCardIndexByNameAndType("The Voice", CardType::kImperium);
+    hot->tiebreaker = FindCardIndexByNameAndType("Tiebreaker", CardType::kIntrigue);
+    hot->urgent_mission = FindCardIndexByNameAndType("Urgent Mission", CardType::kIntrigue);
+    hot->water_of_life = FindCardIndexByNameAndType("Water Of Life", CardType::kIntrigue);
+    hot->water_peddlers_union = FindCardIndexByNameAndType("Water Peddlers Union", CardType::kIntrigue);
+    hot->windfall = FindCardIndexByNameAndType("Windfall", CardType::kIntrigue);
+    hot->worm_riders = FindCardIndexByNameAndType("Worm Riders", CardType::kImperium);
+    return hot;
+  }();
+  return *ids;
+}
+
+const std::vector<CardTraits>& CardTraitsTable() {
+  static const auto* traits = []() {
+    auto* table = new std::vector<CardTraits>(Manifest().cards.size());
+    const HotCardIds& hot = HotCards();
+    auto reward = [](int vp = 0, int intrigue = 0, int spice = 0,
+                     int solari = 0, int water = 0) {
+      ConflictReward result;
+      result.vp = vp;
+      result.intrigue = intrigue;
+      result.spice = spice;
+      result.solari = solari;
+      result.water = water;
+      return result;
+    };
+    for (int card_index = 0; card_index < Manifest().cards.size(); ++card_index) {
+      const RawCardRecord& card = Card(card_index);
+      CardTraits traits_for_card;
+      traits_for_card.control_space = ControlSpaceForName(card.name);
+      for (int i = 0; i < card.attribute_count; ++i) {
+        const FlatAttribute& attr =
+            Manifest().attributes[card.attribute_offset + i];
+        if (!attr.has_value) {
+          if (std::string(attr.group) == "general" &&
+              std::string(attr.name) == "Acquire bonus") {
+            traits_for_card.gives_immediate_vp = false;
+          }
+          continue;
+        }
+        if (absl::string_view(attr.group) == "general" &&
+            absl::string_view(attr.name) == "Persuasion cost") {
+          traits_for_card.persuasion_cost = attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Persuasion on reveal") {
+          traits_for_card.reveal_persuasion += attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Swords") {
+          traits_for_card.reveal_swords += attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Solari") {
+          traits_for_card.reveal_solari += attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Spice") {
+          traits_for_card.reveal_spice += attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Water") {
+          traits_for_card.reveal_water += attr.value;
+        } else if (absl::string_view(attr.group) == "on_reveal" &&
+                   absl::string_view(attr.name) == "Intrigue") {
+          traits_for_card.reveal_intrigue += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Troops") {
+          traits_for_card.on_play_troops += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Solari") {
+          traits_for_card.on_play_solari += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Spice") {
+          traits_for_card.on_play_spice += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Water") {
+          traits_for_card.on_play_water += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Intrigue") {
+          traits_for_card.on_play_intrigue += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Draw card") {
+          traits_for_card.on_play_draw += attr.value;
+        } else if (absl::string_view(attr.group) == "on_play" &&
+                   absl::string_view(attr.name) == "Swords") {
+          traits_for_card.on_play_swords += attr.value;
+        }
+      }
+      traits_for_card.faction_bumps[static_cast<int>(Faction::kEmperor)] =
+          (card.runtime_effect_flags & kEffectEmperorBump) != 0 ? 1 : 0;
+      traits_for_card.faction_bumps[static_cast<int>(Faction::kSpacingGuild)] =
+          (card.runtime_effect_flags & kEffectSpacingGuildBump) != 0 ? 1 : 0;
+      traits_for_card.faction_bumps[static_cast<int>(Faction::kBeneGesserit)] =
+          (card.runtime_effect_flags & kEffectBeneGesseritBump) != 0 ? 1 : 0;
+      traits_for_card.faction_bumps[static_cast<int>(Faction::kFremen)] =
+          (card.runtime_effect_flags & kEffectFremenBump) != 0 ? 1 : 0;
+      traits_for_card.gain_one_influence =
+          (card.runtime_effect_flags & kEffectGainOneInfluence) != 0;
+
+      const std::string_view name = card.name;
+      if (name == "Bindu Suspension" || name == "Bribery" ||
+          name == "Bypass Protocol" || name == "Calculated Hire" ||
+          name == "Charisma" || name == "CHOAM Shares" ||
+          name == "Councilor's Dispensation" || name == "Dispatch an Envoy" ||
+          name == "Double Cross" || name == "Favored Subject" ||
+          name == "Guild Authorization" || name == "Infiltrate" ||
+          name == "Know Their Ways" || name == "Poison Snooper" ||
+          name == "Rapid Mobilization" || name == "Recruitment Mission" ||
+          name == "Refocus" || name == "Reinforcements" ||
+          name == "Secret of the Sisterhood" ||
+          name == "The Sleeper Must Awaken" || name == "Urgent Mission" ||
+          name == "Water Of Life" || name == "Water Peddlers Union" ||
+          name == "Windfall") {
+        traits_for_card.intrigue_flags |= kIntrigueFlagPlot;
+      }
+      if (name == "Allied Armada" || name == "Ambush" ||
+          name == "Demand Respect" || name == "Master Tactician" ||
+          name == "Private Army" || name == "Staged Incident" ||
+          name == "Tiebreaker") {
+        traits_for_card.intrigue_flags |= kIntrigueFlagCombat;
+      }
+      if (name == "Corner The Marker" || name == "Plans Within Plans" ||
+          name == "Tiebreaker") {
+        traits_for_card.intrigue_flags |= kIntrigueFlagEndgame;
+      }
+      if (card_index == hot.arrakis_liaison) {
+        traits_for_card.persuasion_cost = 2;
+        traits_for_card.reveal_persuasion += 2;
+      } else if (card_index == hot.the_spice_must_flow) {
+        traits_for_card.persuasion_cost = 9;
+        traits_for_card.reveal_persuasion += 1;
+        traits_for_card.gives_immediate_vp = true;
+        traits_for_card.immediate_vp_amount = 1;
+      } else if (card.special_rule == CardSpecialRule::kFoldspace &&
+                 card.type == CardType::kOther) {
+        traits_for_card.persuasion_cost = 0;
+      }
+      if (card_index == hot.convincing_argument) {
+        traits_for_card.reveal_persuasion += 2;
+      } else if (card_index == hot.diplomacy || card_index == hot.dune_the_desert_planet ||
+                 card_index == hot.seek_allies) {
+        traits_for_card.reveal_persuasion += 1;
+      }
+      if (card_index == hot.dagger || card_index == hot.reconnaissance) {
+        traits_for_card.reveal_swords += 1;
+      }
+
+      if (card_index == hot.skirmish_i) {
+        auto first = reward(0, 0, 0, 2, 0);
+        first.any_faction_influence = 1;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 0, 3, 0),
+                                            reward(0, 0, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.skirmish_ii) {
+        auto first = reward(0, 0, 1, 0, 0);
+        first.any_faction_influence = 1;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 2, 0, 0),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.skirmish_iii) {
+        traits_for_card.conflict_rewards = {reward(1, 0, 0, 0, 0),
+                                            reward(0, 0, 0, 0, 1),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.skirmish_iiii) {
+        traits_for_card.conflict_rewards = {reward(1, 0, 0, 0, 0),
+                                            reward(0, 1, 0, 2, 0),
+                                            reward(0, 0, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.desert_power) {
+        traits_for_card.conflict_rewards = {reward(1, 0, 0, 0, 1),
+                                            reward(0, 0, 1, 0, 1),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.raid_stockpiles) {
+        traits_for_card.conflict_rewards = {reward(0, 1, 3, 0, 0),
+                                            reward(0, 0, 2, 0, 0),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.cloak_and_dagger) {
+        auto first = reward(0, 2, 0, 0, 0);
+        first.any_faction_influence = 1;
+        traits_for_card.conflict_rewards = {first, reward(0, 1, 1, 0, 0), reward()};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.machinations) {
+        auto first = reward();
+        first.choose_two_factions = 2;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 0, 2, 1),
+                                            reward(0, 0, 0, 0, 1)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.sort_through_the_chaos) {
+        auto first = reward(0, 1, 0, 2, 0);
+        first.guaranteed_mentat = true;
+        traits_for_card.conflict_rewards = {first, reward(0, 1, 0, 2, 0),
+                                            reward(0, 0, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.terrible_purpose) {
+        auto first = reward(1, 0, 0, 0, 0);
+        first.trash_card = true;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 1, 0, 1),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.guild_bank_raid) {
+        traits_for_card.conflict_rewards = {reward(0, 0, 0, 6, 0),
+                                            reward(0, 0, 0, 4, 0),
+                                            reward(0, 0, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.siege_of_arrakeen) {
+        auto first = reward(1, 0, 0, 0, 0);
+        first.control_space = kControlArrakeen;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 0, 4, 0),
+                                            reward(0, 0, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.siege_of_carthag) {
+        auto first = reward(1, 0, 0, 0, 0);
+        first.control_space = kControlCarthag;
+        traits_for_card.conflict_rewards = {first, reward(0, 1, 1, 0, 0),
+                                            reward(0, 0, 1, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.secure_imperial_basin) {
+        auto first = reward(1, 0, 0, 0, 0);
+        first.control_space = kControlImperialBasin;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 0, 0, 2),
+                                            reward(0, 0, 0, 0, 1)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.battle_for_imperial_basin) {
+        auto first = reward(2, 0, 0, 0, 0);
+        first.control_space = kControlImperialBasin;
+        traits_for_card.conflict_rewards = {first, reward(0, 0, 0, 5, 0),
+                                            reward(0, 0, 0, 3, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.battle_for_carthag) {
+        auto first = reward(2, 0, 0, 0, 0);
+        first.control_space = kControlCarthag;
+        traits_for_card.conflict_rewards = {first, reward(0, 1, 3, 0, 0),
+                                            reward(0, 0, 3, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.battle_for_arrakeen) {
+        auto first = reward(2, 0, 0, 0, 0);
+        first.control_space = kControlArrakeen;
+        traits_for_card.conflict_rewards = {first, reward(), reward(0, 1, 0, 2, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      } else if (card_index == hot.grand_vision) {
+        traits_for_card.conflict_rewards = {reward(0, 1, 0, 0, 0),
+                                            reward(0, 1, 3, 0, 0),
+                                            reward(0, 0, 3, 0, 0)};
+        traits_for_card.has_conflict_rewards = true;
+      }
+
+      (*table)[card_index] = traits_for_card;
+    }
+    return table;
+  }();
+  return *traits;
+}
+
+const CardTraits& Traits(int card_index) {
+  return CardTraitsTable()[card_index];
 }
 
 std::array<int, 3> StartingLeaders() {
@@ -495,9 +1126,8 @@ bool HasPendingDecision(const DuneImperiumState& state) {
   return state.pending_decision_ != PendingDecisionType::kNone;
 }
 
-template <typename T>
-void ShuffleWithSampler(std::vector<T>* items,
-                        const std::function<double()>& rng) {
+template <typename Container>
+void ShuffleWithSampler(Container* items, const std::function<double()>& rng) {
   for (int i = items->size() - 1; i > 0; --i) {
     int j = std::min(i, static_cast<int>(rng() * (i + 1)));
     std::swap((*items)[i], (*items)[j]);
@@ -513,9 +1143,35 @@ int AbsoluteSeat(const DuneImperiumState& state, int viewer, int relative) {
   return (viewer + relative) % state.players_.size();
 }
 
-std::vector<int> SortedCards(std::vector<int> cards) {
-  std::sort(cards.begin(), cards.end());
-  return cards;
+template <size_t N>
+uint32_t PackBoolArray(const std::array<bool, N>& values) {
+  static_assert(N <= 32, "Only 32 or fewer flags can be packed into uint32_t.");
+  uint32_t packed = 0;
+  for (int i = 0; i < N; ++i) {
+    packed |= static_cast<uint32_t>(values[i]) << i;
+  }
+  return packed;
+}
+
+uint32_t PackPlayerFlags(const DunePlayerState& player) {
+  return static_cast<uint32_t>(player.acquire_to_topdeck_this_reveal) |
+         (static_cast<uint32_t>(player.dispatch_envoy_active) << 1) |
+         (static_cast<uint32_t>(player.high_council) << 2) |
+         (static_cast<uint32_t>(player.ignore_agent_occupancy_this_turn) << 3) |
+         (static_cast<uint32_t>(player.swordmaster) << 4) |
+         (static_cast<uint32_t>(player.has_mentat) << 5) |
+         (static_cast<uint32_t>(player.revealed) << 6) |
+         (static_cast<uint32_t>(player.baron_bonus_revealed) << 7) |
+         (static_cast<uint32_t>(player.guaranteed_mentat_next_round) << 8);
+}
+
+template <typename H>
+H HashIntSequence(H h, absl::Span<const int> values) {
+  h = H::combine(std::move(h), static_cast<uint32_t>(values.size()));
+  if (!values.empty()) {
+    h = H::combine_contiguous(std::move(h), values.data(), values.size());
+  }
+  return h;
 }
 
 struct DuneObservedPlayerView {
@@ -526,27 +1182,48 @@ struct DuneObservedPlayerView {
 template <typename H>
 H AbslHashValue(H h, const DuneObservedPlayerView& view) {
   const DunePlayerState& player = *view.player;
-  h = H::combine(
-      std::move(h), view.relative_seat, player.leader, player.score,
-      player.solari, player.spice, player.water, player.troops_supply,
-      player.troops_garrison, player.troops_conflict, player.combat_swords,
-      player.reveal_persuasion, player.spice_must_flow_discount,
-      player.imperium_discount, player.manipulated_card,
-      player.next_agent_blocked_space, player.agents_total, player.agents_used,
-      player.hand.size(), player.intrigue.size(), player.deck.size(),
-      player.discard.size(), player.influence, player.influence_vp_awarded,
-      player.controls, player.acquire_to_topdeck_this_reveal,
-      player.dispatch_envoy_active, player.high_council,
-      player.ignore_agent_occupancy_this_turn, player.swordmaster,
-      player.has_mentat, player.revealed, player.baron_bonus_revealed,
-      player.guaranteed_mentat_next_round, player.played_agent_cards,
-      player.revealed_cards);
+  const std::array<int, 28> packed = {
+      view.relative_seat,
+      player.leader,
+      player.score,
+      player.solari,
+      player.spice,
+      player.water,
+      player.troops_supply,
+      player.troops_garrison,
+      player.troops_conflict,
+      player.combat_swords,
+      player.reveal_persuasion,
+      player.spice_must_flow_discount,
+      player.imperium_discount,
+      player.manipulated_card,
+      player.next_agent_blocked_space,
+      player.agents_total,
+      player.agents_used,
+      static_cast<int>(player.hand.size()),
+      static_cast<int>(player.intrigue.size()),
+      static_cast<int>(player.deck.size()),
+      static_cast<int>(player.discard.size()),
+      player.influence[0],
+      player.influence[1],
+      player.influence[2],
+      player.influence[3],
+      static_cast<int>(PackBoolArray(player.influence_vp_awarded)),
+      static_cast<int>(PackBoolArray(player.controls)),
+      static_cast<int>(PackPlayerFlags(player)),
+  };
+  h = H::combine_contiguous(std::move(h), packed.data(), packed.size());
+  h = HashIntSequence(std::move(h),
+                      absl::Span<const int>(player.played_agent_cards));
+  h = HashIntSequence(std::move(h),
+                      absl::Span<const int>(player.revealed_cards));
   const bool reveals_hidden_factions =
       player.baron_bonus_revealed && player.hidden_factions[0] != -1 &&
       player.hidden_factions[1] != -1;
   h = H::combine(std::move(h), reveals_hidden_factions);
   if (reveals_hidden_factions) {
-    h = H::combine(std::move(h), player.hidden_factions);
+    h = H::combine_contiguous(std::move(h), player.hidden_factions.data(),
+                              player.hidden_factions.size());
   }
   return h;
 }
@@ -564,36 +1241,61 @@ H AbslHashValue(H h, const DuneObservationKeyView& view) {
       state.current_player_ >= 0
           ? RelativeSeat(state, player, state.current_player_)
           : state.current_player_;
-  h = H::combine(
-      std::move(h), state.players_.size(), state.round_,
-      static_cast<int>(state.phase_), relative_current,
+  std::array<int, 30> packed = {
+      static_cast<int>(state.players_.size()),
+      state.round_,
+      static_cast<int>(state.phase_),
+      relative_current,
       RelativeSeat(state, player, state.first_player_),
       static_cast<int>(state.pending_decision_),
-      static_cast<int>(state.pending_continuation_), state.continuation_arg_,
-      state.pending_arg0_, state.pending_arg1_, state.reveal_resolution_index_,
-      state.current_conflict_, state.current_conflict_control_space_,
-      state.high_council_seats_taken_, state.imperium_deck_.size(),
-      state.intrigue_deck_.size(), state.conflict_deck_.size(),
-      state.imperium_row_);
-  std::array<int, kNumFactions> relative_alliance{};
+      static_cast<int>(state.pending_continuation_),
+      state.continuation_arg_,
+      state.pending_arg0_,
+      state.pending_arg1_,
+      state.reveal_resolution_index_,
+      state.current_conflict_,
+      state.current_conflict_control_space_,
+      state.high_council_seats_taken_,
+      static_cast<int>(state.imperium_deck_.size()),
+      static_cast<int>(state.intrigue_deck_.size()),
+      static_cast<int>(state.conflict_deck_.size()),
+      state.imperium_row_[0],
+      state.imperium_row_[1],
+      state.imperium_row_[2],
+      state.imperium_row_[3],
+      state.imperium_row_[4],
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+  };
   for (int faction = 0; faction < kNumFactions; ++faction) {
-    relative_alliance[faction] =
+    packed[22 + faction] =
         RelativeSeat(state, player, state.alliance_owner_[faction]);
   }
-  std::array<int, kNumControlSpaces> relative_control{};
   for (int control = 0; control < kNumControlSpaces; ++control) {
-    relative_control[control] =
+    packed[26 + control] =
         RelativeSeat(state, player, state.control_owner_[control]);
   }
-  h = H::combine(std::move(h), relative_alliance, relative_control,
-                 state.maker_bonus_spice_, state.intrigue_discard_);
+  h = H::combine_contiguous(std::move(h), packed.data(), packed.size());
+  h = H::combine_contiguous(std::move(h), state.maker_bonus_spice_.data(),
+                            state.maker_bonus_spice_.size());
+  h = HashIntSequence(std::move(h),
+                      absl::Span<const int>(state.intrigue_discard_));
+  std::array<int, kNumBoardSpaces * kMaxPlayers> rotated_counts{};
+  int rotated_count_size = 0;
   for (int space = 0; space < kNumBoardSpaces; ++space) {
     for (int rel = 0; rel < state.players_.size(); ++rel) {
-      h = H::combine(std::move(h),
-                     state.space_agent_counts_[space]
-                                             [AbsoluteSeat(state, player, rel)]);
+      rotated_counts[rotated_count_size++] =
+          state.space_agent_counts_[space][AbsoluteSeat(state, player, rel)];
     }
   }
+  h = H::combine_contiguous(std::move(h), rotated_counts.data(),
+                            rotated_count_size);
   for (int rel = 0; rel < state.players_.size(); ++rel) {
     const int actual = AbsoluteSeat(state, player, rel);
     h = H::combine(std::move(h),
@@ -611,24 +1313,23 @@ template <typename H>
 H AbslHashValue(H h, const DuneInformationKeyView& view) {
   const DuneImperiumState& state = *view.state;
   const DunePlayerState& player = state.players_[view.player];
-  std::vector<int> sorted_deck = player.deck;
-  bool has_known_top_card = false;
-  int top_card = -1;
-  if (IsPaul(player) && !sorted_deck.empty()) {
-    has_known_top_card = true;
-    top_card = sorted_deck.back();
-    sorted_deck.pop_back();
-  }
-  std::sort(sorted_deck.begin(), sorted_deck.end());
-  h = H::combine(std::move(h), DuneObservationKeyView{&state, view.player},
-                 player.hand, player.intrigue, player.discard, sorted_deck,
-                 has_known_top_card, top_card);
+  const bool has_known_top_card = IsPaul(player) && !player.deck.empty();
+  const int top_card = has_known_top_card ? player.deck.back() : -1;
+  const absl::InlinedVector<int, 32>& sorted_deck =
+      state.SortedHiddenDeckForPlayer(view.player);
+  h = H::combine(std::move(h), DuneObservationKeyView{&state, view.player});
+  h = HashIntSequence(std::move(h), absl::Span<const int>(player.hand));
+  h = HashIntSequence(std::move(h), absl::Span<const int>(player.intrigue));
+  h = HashIntSequence(std::move(h), absl::Span<const int>(player.discard));
+  h = HashIntSequence(std::move(h), absl::Span<const int>(sorted_deck));
+  h = H::combine(std::move(h), has_known_top_card, top_card);
   const bool reveals_hidden_factions =
       IsBaronVladimir(player) && player.hidden_factions[0] != -1 &&
       player.hidden_factions[1] != -1;
   h = H::combine(std::move(h), reveals_hidden_factions);
   if (reveals_hidden_factions) {
-    h = H::combine(std::move(h), player.hidden_factions);
+    h = H::combine_contiguous(std::move(h), player.hidden_factions.data(),
+                              player.hidden_factions.size());
   }
   return h;
 }
@@ -643,8 +1344,9 @@ void AppendArray(std::string* out, absl::string_view label,
   }
 }
 
+template <typename Container>
 void AppendVector(std::string* out, absl::string_view label,
-                  const std::vector<int>& values) {
+                  const Container& values) {
   absl::StrAppend(out, label, "=");
   for (int i = 0; i < values.size(); ++i) {
     if (i > 0) absl::StrAppend(out, ",");
@@ -681,7 +1383,8 @@ void AppendDenseBoolArray(std::string* out, const std::array<bool, N>& values) {
   }
 }
 
-void AppendDenseVector(std::string* out, const std::vector<int>& values) {
+template <typename Container>
+void AppendDenseVector(std::string* out, const Container& values) {
   for (int i = 0; i < values.size(); ++i) {
     if (i > 0) out->push_back(',');
     absl::StrAppend(out, values[i]);
@@ -848,45 +1551,20 @@ int TrackBonusForFactionTroops(int faction) {
   return faction == static_cast<int>(Faction::kEmperor) ? 2 : 0;
 }
 
-bool IsPlotIntrigue(const std::string& name) {
-  static const std::set<std::string> kPlots = {
-      "Bindu Suspension",      "Bribery",            "Bypass Protocol",
-      "Calculated Hire",       "Charisma",           "CHOAM Shares",
-      "Councilor's Dispensation", "Dispatch an Envoy", "Double Cross",
-      "Favored Subject",       "Guild Authorization", "Infiltrate",
-      "Know Their Ways",       "Poison Snooper",     "Rapid Mobilization",
-      "Recruitment Mission",   "Refocus",            "Reinforcements",
-      "Secret of the Sisterhood", "The Sleeper Must Awaken",
-      "Urgent Mission",        "Water Of Life",      "Water Peddlers Union",
-      "Windfall"};
-  return kPlots.find(name) != kPlots.end();
+bool IsPlotIntrigue(int card_index) {
+  return (Traits(card_index).intrigue_flags & kIntrigueFlagPlot) != 0;
 }
 
-bool IsCombatIntrigue(const std::string& name) {
-  static const std::set<std::string> kCombat = {
-      "Allied Armada", "Ambush", "Demand Respect", "Master Tactician",
-      "Private Army",  "Staged Incident", "Tiebreaker"};
-  return kCombat.find(name) != kCombat.end();
+bool IsCombatIntrigue(int card_index) {
+  return (Traits(card_index).intrigue_flags & kIntrigueFlagCombat) != 0;
 }
 
-bool IsEndgameIntrigue(const std::string& name) {
-  return name == "Corner The Market" || name == "Plans Within Plans" ||
-         name == "Tiebreaker";
+bool IsEndgameIntrigue(int card_index) {
+  return (Traits(card_index).intrigue_flags & kIntrigueFlagEndgame) != 0;
 }
 
 int ManualPersuasionCost(int card_index) {
-  const std::string name = Card(card_index).name;
-  if (name == "Arrakis Liaison") return 2;
-  if (name == "The Spice Must Flow") return 9;
-  if (HasSpecialRule(card_index, CardSpecialRule::kFoldspace) &&
-      Card(card_index).type == CardType::kOther) {
-    return 0;
-  }
-  if (const auto cost = AttrValue(card_index, "general", "Persuasion cost");
-      cost.has_value()) {
-    return *cost;
-  }
-  return 0;
+  return Traits(card_index).persuasion_cost;
 }
 
 bool IsStarterOrReserveCard(int card_index, const char* name) {
@@ -894,11 +1572,11 @@ bool IsStarterOrReserveCard(int card_index, const char* name) {
 }
 
 bool GivesImmediateVpOnAcquire(int card_index) {
-  return IsStarterOrReserveCard(card_index, "The Spice Must Flow");
+  return Traits(card_index).gives_immediate_vp;
 }
 
 int ImmediateVpAmount(int card_index) {
-  return GivesImmediateVpOnAcquire(card_index) ? 1 : 0;
+  return Traits(card_index).immediate_vp_amount;
 }
 
 bool CardCanGoToSpace(int card_index, SpaceId space) {
@@ -913,38 +1591,46 @@ bool CardCanGoToSpaceWithModifiers(const DuneImperiumState& state, int player,
 }
 
 bool HasMovableAgent(const DuneImperiumState& state, int player) {
-  for (int space = 0; space < kNumBoardSpaces; ++space) {
-    if (PlayerAgentsAtSpace(state, player, static_cast<SpaceId>(space)) > 0) {
-      return true;
-    }
-  }
-  return false;
+  return state.player_agent_space_mask_[player] != 0;
 }
 
 SpaceMask AvailableSpaceMaskForPlayer(const DuneImperiumState& state, int player) {
   const DunePlayerState& p = state.players_[player];
   const bool mentat_unavailable = p.has_mentat || AnyPlayerHasMentat(state);
-  SpaceMask mask = 0;
-  for (int space = 0; space < kNumBoardSpaces; ++space) {
-    const SpaceId space_id = static_cast<SpaceId>(space);
-    if (p.next_agent_blocked_space == space_id) continue;
-    if (PlayerAgentsAtSpace(state, player, space_id) > 0) continue;
-    const bool ignore_occupancy =
-        p.ignore_agent_occupancy_this_turn || (IsHelena(p) && IsHelenaOpenSpace(space_id));
-    if (HasEnemyAgentAtSpace(state, player, space_id) && !ignore_occupancy) continue;
-    if (!CanAffordSpace(state, player, space_id)) continue;
-    if (space_id == kSietchTabr &&
-        p.influence[static_cast<int>(Faction::kFremen)] < 2) {
-      continue;
-    }
-    if (space_id == kHighCouncil &&
-        (p.high_council || state.high_council_seats_taken_ >= 2)) {
-      continue;
-    }
-    if (space_id == kSwordmaster && p.swordmaster) continue;
-    if (space_id == kMentat && mentat_unavailable) continue;
-    mask |= SpaceBit(space_id);
+  SpaceMask mask = kAllBoardSpaceMask;
+  mask &= ~state.player_agent_space_mask_[player];
+  if (p.next_agent_blocked_space != -1) {
+    mask &= ~SpaceBit(static_cast<SpaceId>(p.next_agent_blocked_space));
   }
+  if (!p.ignore_agent_occupancy_this_turn) {
+    SpaceMask enemy_mask = state.enemy_agent_space_mask_[player];
+    if (IsHelena(p)) enemy_mask &= ~kHelenaOpenSpaceMask;
+    mask &= ~enemy_mask;
+  }
+  if (p.spice < 2) mask &= ~kSpiceCost2Mask;
+  if (p.spice < 4) mask &= ~kSpiceCost4Mask;
+  if (p.spice < 6) mask &= ~kSpiceCost6Mask;
+  if (p.water < 1) mask &= ~kWaterCost1Mask;
+  if (p.water < 2) mask &= ~kWaterCost2Mask;
+  if (IsDukeLeto(p)) {
+    if (p.solari < 1) mask &= ~kSolariCost2Mask;
+    if (p.solari < 3) mask &= ~kSolariCost4Mask;
+    if (p.solari < 4) mask &= ~kSolariCost5Mask;
+    if (p.solari < 7) mask &= ~kSolariCost8Mask;
+  } else {
+    if (p.solari < 2) mask &= ~kSolariCost2Mask;
+    if (p.solari < 4) mask &= ~kSolariCost4Mask;
+    if (p.solari < 5) mask &= ~kSolariCost5Mask;
+    if (p.solari < 8) mask &= ~kSolariCost8Mask;
+  }
+  if (p.influence[static_cast<int>(Faction::kFremen)] < 2) {
+    mask &= ~SpaceBit(kSietchTabr);
+  }
+  if (p.high_council || state.high_council_seats_taken_ >= 2) {
+    mask &= ~SpaceBit(kHighCouncil);
+  }
+  if (p.swordmaster) mask &= ~SpaceBit(kSwordmaster);
+  if (mentat_unavailable) mask &= ~SpaceBit(kMentat);
   return mask;
 }
 
@@ -962,21 +1648,11 @@ SpaceMask PlayableSpaceMaskForCard(const DuneImperiumState& state, int player,
 }
 
 int ManualRevealPersuasion(int card_index) {
-  const std::string name = Card(card_index).name;
-  if (name == "Convincing Argument") return 2;
-  if (name == "Diplomacy") return 1;
-  if (name == "Dune, The Desert Planet") return 1;
-  if (name == "Seek Allies") return 1;
-  if (name == "Arrakis Liaison") return 2;
-  if (name == "The Spice Must Flow") return 1;
-  return 0;
+  return Traits(card_index).reveal_persuasion;
 }
 
 int ManualRevealSwords(int card_index) {
-  const std::string name = Card(card_index).name;
-  if (name == "Dagger") return 1;
-  if (name == "Reconnaissance") return 1;
-  return 0;
+  return Traits(card_index).reveal_swords;
 }
 
 bool IsLeader(int card_index, const char* name) {
@@ -999,7 +1675,8 @@ int ResolveLeaderParam(const std::string& value, int fallback_index) {
   SpielFatalError(absl::StrCat("Unknown leader parameter: ", value));
 }
 
-void ShuffleVector(std::vector<int>* cards, std::mt19937* rng) {
+template <typename Container>
+void ShuffleVector(Container* cards, std::mt19937* rng) {
   std::shuffle(cards->begin(), cards->end(), *rng);
 }
 
@@ -1032,92 +1709,10 @@ ConflictReward Reward(int vp = 0, int intrigue = 0, int spice = 0,
 }
 
 std::array<ConflictReward, 3> ConflictRewardsFor(int conflict_card) {
-  const std::string name = Card(conflict_card).name;
-  if (name == "Skirmish I") {
-    auto first = Reward(0, 0, 0, 2, 0);
-    first.any_faction_influence = 1;
-    return {first, Reward(0, 0, 0, 3, 0), Reward(0, 0, 0, 2, 0)};
-  }
-  if (name == "Skirmish II") {
-    auto first = Reward(0, 0, 1, 0, 0);
-    first.any_faction_influence = 1;
-    return {first, Reward(0, 0, 2, 0, 0), Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Skirmish III") {
-    return {Reward(1, 0, 0, 0, 0), Reward(0, 0, 0, 0, 1),
-            Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Skirmish IIII") {
-    return {Reward(1, 0, 0, 0, 0), Reward(0, 1, 0, 2, 0),
-            Reward(0, 0, 0, 2, 0)};
-  }
-  if (name == "Desert Power") {
-    return {Reward(1, 0, 0, 0, 1), Reward(0, 0, 1, 0, 1),
-            Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Raid Stockpiles") {
-    return {Reward(0, 1, 3, 0, 0), Reward(0, 0, 2, 0, 0),
-            Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Cloak And Dagger") {
-    auto first = Reward(0, 2, 0, 0, 0);
-    first.any_faction_influence = 1;
-    return {first, Reward(0, 1, 1, 0, 0), Reward()};
-  }
-  if (name == "Machinations") {
-    auto first = Reward();
-    first.choose_two_factions = 2;
-    return {first, Reward(0, 0, 0, 2, 1), Reward(0, 0, 0, 0, 1)};
-  }
-  if (name == "Sort Through The Chaos") {
-    auto first = Reward(0, 1, 0, 2, 0);
-    first.guaranteed_mentat = true;
-    return {first, Reward(0, 1, 0, 2, 0), Reward(0, 0, 0, 2, 0)};
-  }
-  if (name == "Terrible Purpose") {
-    auto first = Reward(1, 0, 0, 0, 0);
-    first.trash_card = true;
-    return {first, Reward(0, 0, 1, 0, 1), Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Guild Bank Raid") {
-    return {Reward(0, 0, 0, 6, 0), Reward(0, 0, 0, 4, 0),
-            Reward(0, 0, 0, 2, 0)};
-  }
-  if (name == "Siege Of Arrakeen") {
-    auto first = Reward(1, 0, 0, 0, 0);
-    first.control_space = kControlArrakeen;
-    return {first, Reward(0, 0, 0, 4, 0), Reward(0, 0, 0, 2, 0)};
-  }
-  if (name == "Siege Of Carthag") {
-    auto first = Reward(1, 0, 0, 0, 0);
-    first.control_space = kControlCarthag;
-    return {first, Reward(0, 1, 1, 0, 0), Reward(0, 0, 1, 0, 0)};
-  }
-  if (name == "Secure Imperial Basin") {
-    auto first = Reward(1, 0, 0, 0, 0);
-    first.control_space = kControlImperialBasin;
-    return {first, Reward(0, 0, 0, 0, 2), Reward(0, 0, 0, 0, 1)};
-  }
-  if (name == "Battle For Imperial Basin") {
-    auto first = Reward(2, 0, 0, 0, 0);
-    first.control_space = kControlImperialBasin;
-    return {first, Reward(0, 0, 0, 5, 0), Reward(0, 0, 0, 3, 0)};
-  }
-  if (name == "Battle For Carthag") {
-    auto first = Reward(2, 0, 0, 0, 0);
-    first.control_space = kControlCarthag;
-    return {first, Reward(0, 1, 3, 0, 0), Reward(0, 0, 3, 0, 0)};
-  }
-  if (name == "Battle For Arrakeen") {
-    auto first = Reward(2, 0, 0, 0, 0);
-    first.control_space = kControlArrakeen;
-    return {first, Reward(), Reward(0, 1, 0, 2, 0)};
-  }
-  if (name == "Grand Vision") {
-    auto first = Reward(0, 1, 0, 0, 0);
-    return {first, Reward(0, 1, 3, 0, 0), Reward(0, 0, 3, 0, 0)};
-  }
-  SpielFatalError(absl::StrCat("Missing conflict rewards for ", name));
+  const CardTraits& traits = Traits(conflict_card);
+  if (traits.has_conflict_rewards) return traits.conflict_rewards;
+  SpielFatalError(
+      absl::StrCat("Missing conflict rewards for ", Card(conflict_card).name));
 }
 
 int SellMelangeSolari(int spice_paid) {
@@ -1136,35 +1731,35 @@ int SellMelangeSolari(int spice_paid) {
 }
 
 bool IsHelena(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Helena Richese");
+  return player.leader == HotCards().helena_richese;
 }
 
 bool IsPaul(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Paul Atreides");
+  return player.leader == HotCards().paul_atreides;
 }
 
 bool IsGlossu(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Glossu \"The Beast\" Rabban");
+  return player.leader == HotCards().glossu_the_beast_rabban;
 }
 
 bool IsCountIlban(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Count Ilban Richese");
+  return player.leader == HotCards().count_ilban_richese;
 }
 
 bool IsCountessAriana(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Countess Ariana Thorvald");
+  return player.leader == HotCards().countess_ariana_thorvald;
 }
 
 bool IsDukeLeto(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Duke Leto Atreides");
+  return player.leader == HotCards().duke_leto_atreides;
 }
 
 bool IsEarlMemnon(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Earl Memnon Thorvald");
+  return player.leader == HotCards().earl_memnon_thorvald;
 }
 
 bool IsBaronVladimir(const DunePlayerState& player) {
-  return IsLeader(player.leader, "Baron Vladimir Harkonnen");
+  return player.leader == HotCards().baron_vladimir_harkonnen;
 }
 
 struct AcquireCandidate {
@@ -1180,9 +1775,9 @@ struct BypassChoice {
   AcquireCandidate candidate;
 };
 
-std::vector<BypassChoice> BypassProtocolChoices(const DuneImperiumState& state,
-                                                int player) {
-  std::vector<BypassChoice> choices;
+absl::InlinedVector<BypassChoice, 14> BypassProtocolChoices(
+    const DuneImperiumState& state, int player) {
+  absl::InlinedVector<BypassChoice, 14> choices;
   auto maybe_add = [&](int action_code, int card_index,
                        std::optional<int> row_slot, bool manipulated,
                        bool to_topdeck, int spice_cost) {
@@ -1200,12 +1795,13 @@ std::vector<BypassChoice> BypassProtocolChoices(const DuneImperiumState& state,
     maybe_add(kActionChooseBypassProtocolBase + slot, state.imperium_row_[slot],
               slot, /*manipulated=*/false, /*to_topdeck=*/false,
               /*spice_cost=*/0);
+  }
+  for (int slot = 0; slot < kImperiumRowSize; ++slot) {
     maybe_add(kActionChooseBypassProtocolBase + 5 + slot,
               state.imperium_row_[slot], slot, /*manipulated=*/false,
               /*to_topdeck=*/true, /*spice_cost=*/2);
   }
-  const int liaison =
-      FindCardIndexByNameAndType("Arrakis Liaison", CardType::kOther);
+  const int liaison = HotCards().arrakis_liaison;
   maybe_add(kActionChooseBypassProtocolBase + 10, liaison, std::nullopt,
             /*manipulated=*/false, /*to_topdeck=*/false, /*spice_cost=*/0);
   maybe_add(kActionChooseBypassProtocolBase + 11, liaison, std::nullopt,
@@ -1233,12 +1829,7 @@ bool HasManipulatableRowSlot(const DuneImperiumState& state) {
 }
 
 bool HasRecallableAgent(const DuneImperiumState& state, int player) {
-  for (int space = 0; space < kNumBoardSpaces; ++space) {
-    if (PlayerAgentsAtSpace(state, player, static_cast<SpaceId>(space)) > 0) {
-      return true;
-    }
-  }
-  return false;
+  return state.player_agent_space_mask_[player] != 0;
 }
 
 }  // namespace
@@ -1251,6 +1842,8 @@ DuneImperiumState::DuneImperiumState(std::shared_ptr<const Game> game)
   alliance_owner_.fill(kInvalidPlayer);
   control_owner_.fill(kInvalidPlayer);
   maker_bonus_spice_.fill(0);
+  player_agent_space_mask_.fill(0);
+  enemy_agent_space_mask_.fill(0);
   for (auto& counts : space_agent_counts_) counts.fill(0);
 }
 
@@ -1277,6 +1870,9 @@ DuneImperiumState::DuneImperiumState(const DuneImperiumState& other)
       alliance_owner_(other.alliance_owner_),
       control_owner_(other.control_owner_),
       maker_bonus_spice_(other.maker_bonus_spice_),
+      occupied_space_mask_(other.occupied_space_mask_),
+      player_agent_space_mask_(other.player_agent_space_mask_),
+      enemy_agent_space_mask_(other.enemy_agent_space_mask_),
       space_agent_counts_(other.space_agent_counts_),
       imperium_deck_(other.imperium_deck_),
       intrigue_deck_(other.intrigue_deck_),
@@ -1284,12 +1880,7 @@ DuneImperiumState::DuneImperiumState(const DuneImperiumState& other)
       conflict_deck_(other.conflict_deck_),
       queued_decisions_(other.queued_decisions_),
       players_(other.players_),
-      rng_(other.rng_),
-      observation_hash_cache_valid_(other.observation_hash_cache_valid_),
-      observation_hash_cache_(other.observation_hash_cache_),
-      information_state_hash_cache_valid_(
-          other.information_state_hash_cache_valid_),
-      information_state_hash_cache_(other.information_state_hash_cache_) {}
+      rng_(other.rng_) {}
 
 void DuneImperiumState::InvalidateCachedViews() const {
   legal_actions_cache_valid_ = false;
@@ -1298,6 +1889,51 @@ void DuneImperiumState::InvalidateCachedViews() const {
   observation_hash_cache_valid_.fill(false);
   information_state_cache_valid_.fill(false);
   information_state_hash_cache_valid_.fill(false);
+}
+
+void DuneImperiumState::RebuildDerivedStateCaches() {
+  occupied_space_mask_ = 0;
+  player_agent_space_mask_.fill(0);
+  enemy_agent_space_mask_.fill(0);
+  sorted_hidden_deck_cache_valid_.fill(false);
+  for (int space = 0; space < kNumBoardSpaces; ++space) {
+    const SpaceMask bit = SpaceBit(static_cast<SpaceId>(space));
+    uint32_t present_mask = 0;
+    for (int player = 0; player < players_.size(); ++player) {
+      if (space_agent_counts_[space][player] <= 0) continue;
+      occupied_space_mask_ |= bit;
+      player_agent_space_mask_[player] |= bit;
+      present_mask |= static_cast<uint32_t>(1u) << player;
+    }
+    for (int player = 0; player < players_.size(); ++player) {
+      if ((present_mask & ~(static_cast<uint32_t>(1u) << player)) != 0) {
+        enemy_agent_space_mask_[player] |= bit;
+      }
+    }
+  }
+  InvalidateCachedViews();
+}
+
+void DuneImperiumState::InvalidateSortedHiddenDeckCache(Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, kMaxPlayers);
+  sorted_hidden_deck_cache_valid_[player] = false;
+}
+
+const absl::InlinedVector<int, 32>&
+DuneImperiumState::SortedHiddenDeckForPlayer(Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+  if (!sorted_hidden_deck_cache_valid_[player]) {
+    auto& sorted = sorted_hidden_deck_cache_[player];
+    sorted.assign(players_[player].deck.begin(), players_[player].deck.end());
+    if (IsPaul(players_[player]) && !sorted.empty()) {
+      sorted.pop_back();
+    }
+    std::sort(sorted.begin(), sorted.end());
+    sorted_hidden_deck_cache_valid_[player] = true;
+  }
+  return sorted_hidden_deck_cache_[player];
 }
 
 double DuneImperiumGame::MinUtility() const {
@@ -1352,10 +1988,12 @@ void DrawCardToHand(DuneImperiumState& state, int player) {
     p.deck = p.discard;
     p.discard.clear();
     ShuffleVector(&p.deck, &state.rng());
+    state.InvalidateSortedHiddenDeckCache(player);
   }
   if (!p.deck.empty()) {
     p.hand.push_back(p.deck.back());
     p.deck.pop_back();
+    state.InvalidateSortedHiddenDeckCache(player);
   }
 }
 
@@ -1369,10 +2007,12 @@ void DrawCardToReveal(DuneImperiumState& state, int player) {
     p.deck = p.discard;
     p.discard.clear();
     ShuffleVector(&p.deck, &state.rng());
+    state.InvalidateSortedHiddenDeckCache(player);
   }
   if (p.deck.empty()) return;
   const int card = p.deck.back();
   p.deck.pop_back();
+  state.InvalidateSortedHiddenDeckCache(player);
   p.revealed_cards.push_back(card);
   ApplyRevealEffects(state, player, card);
 }
@@ -1482,7 +2122,8 @@ void HandleTrashedCard(DuneImperiumState& state, int player, int card_index) {
   }
 }
 
-void TrashCardFromZone(DuneImperiumState& state, int player, int zone, int index) {
+void TrashCardFromZone(DuneImperiumState& state, int player, int zone,
+                       int index) {
   DunePlayerState& p = state.players_[player];
   int card_index = -1;
   if (zone == 0) {
@@ -1506,9 +2147,8 @@ void RetreatTroopsToGarrison(DuneImperiumState& state, int player, int count) {
 }
 
 int CountSpiceMustFlowForEndgame(const DunePlayerState& player) {
-  const int spice_must_flow =
-      FindCardIndexByNameAndType("The Spice Must Flow", CardType::kOther);
-  auto count_zone = [spice_must_flow](const std::vector<int>& zone) {
+  const int spice_must_flow = HotCards().the_spice_must_flow;
+  auto count_zone = [spice_must_flow](const auto& zone) {
     return std::count(zone.begin(), zone.end(), spice_must_flow);
   };
   return count_zone(player.deck) + count_zone(player.discard);
@@ -1546,9 +2186,8 @@ int CountAlliances(const DuneImperiumState& state, int player) {
 }
 
 int CountSpiceMustFlowCards(const DunePlayerState& player) {
-  const int spice_must_flow =
-      FindCardIndexByNameAndType("The Spice Must Flow", CardType::kOther);
-  auto count_zone = [spice_must_flow](const std::vector<int>& zone) {
+  const int spice_must_flow = HotCards().the_spice_must_flow;
+  auto count_zone = [spice_must_flow](const auto& zone) {
     return std::count(zone.begin(), zone.end(), spice_must_flow);
   };
   return count_zone(player.deck) + count_zone(player.discard) + count_zone(player.hand) +
@@ -1559,15 +2198,14 @@ int EndgameVictoryPoints(const DuneImperiumState& state, int player) {
   int bonus_vp = 0;
   const DunePlayerState& p = state.players_[player];
   for (int intrigue : p.intrigue) {
-    const std::string name = Card(intrigue).name;
-    if (name == "Plans Within Plans") {
+    if (intrigue == HotCards().plans_within_plans) {
       const int tracks = CountTracksAtOrAbove(p, 3);
       if (tracks >= 4) {
         bonus_vp += 2;
       } else if (tracks >= 3) {
         bonus_vp += 1;
       }
-    } else if (name == "Corner The Marker" || name == "Corner The Market") {
+    } else if (intrigue == HotCards().corner_the_market) {
       const int own_count = CountSpiceMustFlowForEndgame(p);
       if (own_count >= 2) bonus_vp += 1;
       bool beats_everyone = true;
@@ -1587,7 +2225,7 @@ int EndgameVictoryPoints(const DuneImperiumState& state, int player) {
 int EndgameSpiceBonus(const DuneImperiumState& state, int player) {
   int bonus_spice = 0;
   for (int intrigue : state.players_[player].intrigue) {
-    if (Card(intrigue).name == "Tiebreaker") bonus_spice += 10;
+    if (intrigue == HotCards().tiebreaker) bonus_spice += 10;
   }
   return bonus_spice;
 }
@@ -1654,90 +2292,97 @@ int NextTestOfHumanityChooser(const DuneImperiumState& state, int actor,
 
 bool IsSupportedPlotIntrigue(const DuneImperiumState& state, int player,
                              int card_index) {
-  const std::string name = Card(card_index).name;
-  if (!IsPlotIntrigue(name)) return false;
+  const HotCardIds& hot = HotCards();
+  if (!IsPlotIntrigue(card_index)) return false;
   const bool supported =
-      name == "Bribery" || name == "Refocus" || name == "Poison Snooper" ||
-      name == "Bindu Suspension" || name == "Bypass Protocol" ||
-      name == "CHOAM Shares" || name == "Dispatch an Envoy" ||
-      name == "Favored Subject" || name == "Urgent Mission" ||
-      name == "Guild Authorization" || name == "Infiltrate" ||
-      name == "Know Their Ways" || name == "Double Cross" ||
-      name == "Councilor's Dispensation" || name == "Charisma" ||
-      name == "Calculated Hire" || name == "Recruitment Mission" ||
-      name == "Reinforcements" || name == "Secret of the Sisterhood" ||
-      name == "Rapid Mobilization" || name == "Water Peddlers Union" ||
-      name == "Windfall" || name == "Water Of Life" ||
-      name == "The Sleeper Must Awaken";
+      card_index == hot.bribery || card_index == hot.refocus ||
+      card_index == hot.poison_snooper || card_index == hot.bindu_suspension ||
+      card_index == hot.bypass_protocol || card_index == hot.choam_shares ||
+      card_index == hot.dispatch_an_envoy || card_index == hot.urgent_mission ||
+      card_index == hot.guild_authorization || card_index == hot.infiltrate ||
+      card_index == hot.know_their_ways || card_index == hot.double_cross ||
+      card_index == hot.councilors_dispensation || card_index == hot.calculated_hire ||
+      card_index == hot.recruitment_mission || card_index == hot.reinforcements ||
+      card_index == hot.secret_of_the_sisterhood ||
+      card_index == hot.rapid_mobilization || card_index == hot.water_peddlers_union ||
+      card_index == hot.windfall || card_index == hot.water_of_life ||
+      card_index == hot.the_sleeper_must_awaken ||
+      Card(card_index).name == "Favored Subject" || Card(card_index).name == "Charisma";
   if (!supported) return false;
-  if (name == "Bindu Suspension") {
+  if (card_index == hot.bindu_suspension) {
     return state.phase_ == Phase::kPlayerTurns &&
            NextUnrevealedPlayer(state, player) != -1;
   }
-  if (name == "Bribery") return state.players_[player].solari >= 2;
-  if (name == "Bypass Protocol") {
+  if (card_index == hot.bribery) return state.players_[player].solari >= 2;
+  if (card_index == hot.bypass_protocol) {
     return HasBypassProtocolChoice(state, player);
   }
-  if (name == "CHOAM Shares") return state.players_[player].solari >= 7;
-  if (name == "Councilor's Dispensation") return state.players_[player].high_council;
-  if (name == "Calculated Hire") {
+  if (card_index == hot.choam_shares) return state.players_[player].solari >= 7;
+  if (card_index == hot.councilors_dispensation) return state.players_[player].high_council;
+  if (card_index == hot.calculated_hire) {
     return state.players_[player].spice >= 1 &&
            !state.players_[player].has_mentat &&
-           TotalAgentsAtSpace(state, kMentat) == 0 &&
+           (state.occupied_space_mask_ & SpaceBit(kMentat)) == 0 &&
            !AnyPlayerHasMentat(state);
   }
-  if (name == "Dispatch an Envoy") {
+  if (card_index == hot.dispatch_an_envoy) {
     return state.phase_ == Phase::kPlayerTurns &&
            !state.players_[player].dispatch_envoy_active &&
            !state.players_[player].hand.empty();
   }
-  if (name == "Double Cross") {
+  if (card_index == hot.double_cross) {
     return state.players_[player].solari >= 1 &&
            StrongestOpponentWithTroops(state, player) != -1;
   }
-  if (name == "Infiltrate") return state.phase_ == Phase::kPlayerTurns;
-  if (name == "Rapid Mobilization") return state.players_[player].troops_garrison > 0;
-  if (name == "Reinforcements") {
+  if (card_index == hot.infiltrate) return state.phase_ == Phase::kPlayerTurns;
+  if (card_index == hot.rapid_mobilization) {
+    return state.players_[player].troops_garrison > 0;
+  }
+  if (card_index == hot.reinforcements) {
     return state.players_[player].solari >= 3 && state.players_[player].troops_supply > 0;
   }
-  if (name == "Urgent Mission") {
+  if (card_index == hot.urgent_mission) {
     return state.phase_ == Phase::kPlayerTurns && HasRecallableAgent(state, player);
   }
-  if (name == "Water Of Life") {
+  if (card_index == hot.water_of_life) {
     return state.players_[player].water >= 1 && state.players_[player].spice >= 1;
   }
-  if (name == "The Sleeper Must Awaken") return state.players_[player].spice >= 4;
+  if (card_index == hot.the_sleeper_must_awaken) {
+    return state.players_[player].spice >= 4;
+  }
   return true;
 }
 
 bool IsSupportedCombatIntrigue(const DuneImperiumState& state, int player,
                                int card_index) {
-  const std::string name = Card(card_index).name;
-  if (!IsCombatIntrigue(name)) return false;
-  if (name == "Demand Respect") return false;
+  const HotCardIds& hot = HotCards();
+  if (!IsCombatIntrigue(card_index)) return false;
+  if (card_index == hot.demand_respect) return false;
   if (state.players_[player].troops_conflict == 0) return false;
-  if (name == "Allied Armada") {
+  if (card_index == hot.allied_armada) {
     return HasAnyAlliance(state, player) && state.players_[player].spice >= 2;
   }
-  if (name == "Private Army") return state.players_[player].spice >= 2;
-  if (name == "Staged Incident") return state.players_[player].troops_conflict >= 3;
+  if (card_index == hot.private_army) return state.players_[player].spice >= 2;
+  if (card_index == hot.staged_incident) {
+    return state.players_[player].troops_conflict >= 3;
+  }
   return true;
 }
 
 void ApplyAcquireBonus(DuneImperiumState& state, int player, int card_index) {
-  const std::string name = Card(card_index).name;
-  if (name == "CHOAM Directorship") {
+  const HotCardIds& hot = HotCards();
+  if (card_index == hot.choam_directorship) {
     for (int faction = 0; faction < kNumFactions; ++faction) {
       ApplyInfluence(state, player, faction, 1);
     }
-  } else if (name == "Chani") {
+  } else if (card_index == hot.chani) {
     state.players_[player].water += 1;
-  } else if (name == "Lady Jessica") {
+  } else if (card_index == hot.lady_jessica) {
     SetPendingDecision(state, PendingDecisionType::kChooseFactionInfluence,
                        PendingContinuation::kNone, kAllFactionsMask,
                        PackFactionChoiceData(/*influence_amount=*/1,
                                             /*remaining_choices=*/1));
-  } else if (name == "Liet Kynes") {
+  } else if (card_index == hot.liet_kynes) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kEmperor), 1);
   }
 }
@@ -1747,6 +2392,7 @@ void AcquireCardWithoutPayment(DuneImperiumState& state, int player, int card_in
   DunePlayerState& p = state.players_[player];
   if (to_topdeck) {
     p.deck.push_back(card_index);
+    state.InvalidateSortedHiddenDeckCache(player);
   } else {
     p.discard.push_back(card_index);
   }
@@ -1761,21 +2407,19 @@ void AcquireCardWithoutPayment(DuneImperiumState& state, int player, int card_in
 
 void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
   DunePlayerState& p = state.players_[player];
-  const std::string name = Card(card_index).name;
-  p.reveal_persuasion +=
-      SumGroupValue(card_index, "on_reveal", "Persuasion on reveal") +
-      ManualRevealPersuasion(card_index);
-  p.combat_swords +=
-      SumGroupValue(card_index, "on_reveal", "Swords") + ManualRevealSwords(card_index);
-  p.solari += SumGroupValue(card_index, "on_reveal", "Solari");
-  p.spice += SumGroupValue(card_index, "on_reveal", "Spice");
-  p.water += SumGroupValue(card_index, "on_reveal", "Water");
-  const int intrigue_cards = SumGroupValue(card_index, "on_reveal", "Intrigue");
+  const HotCardIds& hot = HotCards();
+  const CardTraits& traits = Traits(card_index);
+  p.reveal_persuasion += traits.reveal_persuasion;
+  p.combat_swords += traits.reveal_swords;
+  p.solari += traits.reveal_solari;
+  p.spice += traits.reveal_spice;
+  p.water += traits.reveal_water;
+  const int intrigue_cards = traits.reveal_intrigue;
   for (int i = 0; i < intrigue_cards; ++i) DrawIntrigue(state, player);
-  if (name == "Guild Bankers") {
+  if (card_index == hot.guild_bankers) {
     p.spice_must_flow_discount = std::max(p.spice_must_flow_discount, 3);
   }
-  if (name == "Bene Gesserit Sister") {
+  if (card_index == hot.bene_gesserit_sister) {
     p.reveal_persuasion -= 2;
     p.combat_swords -= 2;
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
@@ -1787,23 +2431,23 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
       Card(card_index).type == CardType::kOther) {
     DrawCardToReveal(state, player);
   }
-  if (name == "Spice Hunter" &&
+  if (card_index == hot.spice_hunter &&
       CountFactionCardsInPlay(p, static_cast<int>(Faction::kFremen)) >= 2) {
     p.spice += 1;
   }
-  if (name == "Crysknife" &&
+  if (card_index == hot.crysknife &&
       CountFactionCardsInPlay(p, static_cast<int>(Faction::kFremen)) >= 2) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kFremen), 1);
   }
-  if (name == "Fedaykin Death Commando" &&
+  if (card_index == hot.fedaykin_death_commando &&
       CountFactionCardsInPlay(p, static_cast<int>(Faction::kFremen)) >= 2) {
     p.combat_swords += 3;
   }
-  if (name == "Liet Kynes") {
+  if (card_index == hot.liet_kynes) {
     p.reveal_persuasion +=
         2 * CountFactionCardsInPlay(p, static_cast<int>(Faction::kFremen));
   }
-  if (name == "Scout") {
+  if (card_index == hot.scout) {
     if (p.troops_conflict > 0) {
       SetPendingDecision(state, PendingDecisionType::kCountChoice,
                          PendingContinuation::kContinueRevealResolution,
@@ -1811,7 +2455,7 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
       return;
     }
   }
-  if (name == "Chani") {
+  if (card_index == hot.chani) {
     if (p.troops_conflict > 0) {
       SetPendingDecision(state, PendingDecisionType::kCountChoice,
                          PendingContinuation::kContinueRevealResolution,
@@ -1819,17 +2463,17 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
       return;
     }
   }
-  if (name == "Sietch Reverend Mother" &&
+  if (card_index == hot.sietch_reverend_mother &&
       CountFactionCardsInPlay(p, static_cast<int>(Faction::kFremen)) < 2) {
     p.reveal_persuasion -= 3;
     p.spice -= 1;
   }
-  if (name == "Smuggler's Thopter" &&
+  if (card_index == hot.smugglers_thopter &&
       p.influence[static_cast<int>(Faction::kSpacingGuild)] >= 2) {
     DrawCardToReveal(state, player);
     DrawCardToReveal(state, player);
   }
-  if (name == "Worm Riders") {
+  if (card_index == hot.worm_riders) {
     p.combat_swords -= 6;
     if (p.influence[static_cast<int>(Faction::kFremen)] >= 2) {
       p.combat_swords += 4;
@@ -1838,11 +2482,11 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
       }
     }
   }
-  if (name == "Firm Grip" &&
+  if (card_index == hot.firm_grip &&
       HasFactionAlliance(state, player, static_cast<int>(Faction::kEmperor))) {
     p.reveal_persuasion += 4;
   }
-  if (name == "Guild Ambassador" &&
+  if (card_index == hot.guild_ambassador &&
       HasFactionAlliance(state, player, static_cast<int>(Faction::kSpacingGuild)) &&
       p.spice >= 3) {
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
@@ -1850,19 +2494,19 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
                        kModalGuildAmbassadorReveal);
     return;
   }
-  if (name == "Gurney Halleck" && p.solari >= 3 && p.troops_supply > 0) {
+  if (card_index == hot.gurney_halleck && p.solari >= 3 && p.troops_supply > 0) {
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
                        PendingContinuation::kContinueRevealResolution,
                        kModalGurneyHalleckReveal);
     return;
   }
-  if (name == "Opulence" && p.solari >= 6) {
+  if (card_index == hot.opulence && p.solari >= 6) {
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
                        PendingContinuation::kContinueRevealResolution,
                        kModalOpulenceReveal);
     return;
   }
-  if (name == "Gun Thopter") {
+  if (card_index == hot.gun_thopter) {
     if (p.troops_garrison > 0) {
       SetPendingDecision(state, PendingDecisionType::kCountChoice,
                          PendingContinuation::kContinueRevealResolution,
@@ -1870,7 +2514,7 @@ void ApplyRevealEffects(DuneImperiumState& state, int player, int card_index) {
       return;
     }
   }
-  if (name == "Sardaukar Legion") {
+  if (card_index == hot.sardaukar_legion) {
     const int deploy = std::min(3, p.troops_garrison);
     p.troops_garrison -= deploy;
     p.troops_conflict += deploy;
@@ -1919,50 +2563,48 @@ void TriggerSignetAbility(DuneImperiumState& state, int player, int recruited) {
 int ApplyCardOnPlay(DuneImperiumState& state, int player, int card_index,
                     SpaceId destination) {
   DunePlayerState& p = state.players_[player];
-  const std::string name = Card(card_index).name;
-  int recruited = SumGroupValue(card_index, "on_play", "Troops");
-  int solari_gain = SumGroupValue(card_index, "on_play", "Solari");
-  int spice_gain = SumGroupValue(card_index, "on_play", "Spice");
-  int water_gain = SumGroupValue(card_index, "on_play", "Water");
-  int intrigue_gain = SumGroupValue(card_index, "on_play", "Intrigue");
-  int draw_cards = SumGroupValue(card_index, "on_play", "Draw card");
-  int emperor_bump = HasRuntimeEffectFlag(card_index, kEffectEmperorBump) ? 1 : 0;
-  int guild_bump =
-      HasRuntimeEffectFlag(card_index, kEffectSpacingGuildBump) ? 1 : 0;
-  int bene_bump =
-      HasRuntimeEffectFlag(card_index, kEffectBeneGesseritBump) ? 1 : 0;
-  int fremen_bump = HasRuntimeEffectFlag(card_index, kEffectFremenBump) ? 1 : 0;
-  const bool gain_one_influence =
-      HasRuntimeEffectFlag(card_index, kEffectGainOneInfluence);
+  const HotCardIds& hot = HotCards();
+  const CardTraits& traits = Traits(card_index);
+  int recruited = traits.on_play_troops;
+  int solari_gain = traits.on_play_solari;
+  int spice_gain = traits.on_play_spice;
+  int water_gain = traits.on_play_water;
+  int intrigue_gain = traits.on_play_intrigue;
+  int draw_cards = traits.on_play_draw;
+  int emperor_bump = traits.faction_bumps[static_cast<int>(Faction::kEmperor)];
+  int guild_bump = traits.faction_bumps[static_cast<int>(Faction::kSpacingGuild)];
+  int bene_bump = traits.faction_bumps[static_cast<int>(Faction::kBeneGesserit)];
+  int fremen_bump = traits.faction_bumps[static_cast<int>(Faction::kFremen)];
+  const bool gain_one_influence = traits.gain_one_influence;
   bool trash_self = false;
 
-  if (name == "Imperial Spy") intrigue_gain = 0;
-  if (name == "Other Memory") draw_cards = 0;
-  if (name == "Duncan Idaho") {
+  if (card_index == hot.imperial_spy) intrigue_gain = 0;
+  if (card_index == hot.other_memory) draw_cards = 0;
+  if (card_index == hot.duncan_idaho) {
     recruited = 0;
     draw_cards = 0;
   }
-  if (name == "Missionaria Protectiva") {
+  if (card_index == hot.missionaria_protectiva) {
     // This card only grants influence with another Bene Gesserit card in play.
     // The flattened manifest exposes the effect as unconditional, so override it.
     emperor_bump = guild_bump = bene_bump = fremen_bump = 0;
   }
-  if (name == "Gene Manipulation") spice_gain = 0;
-  if (name == "Spice Smugglers") {
+  if (card_index == hot.gene_manipulation) spice_gain = 0;
+  if (card_index == hot.spice_smugglers) {
     solari_gain = 0;
     guild_bump = 0;
   }
-  if (name == "Smuggler's Thopter" &&
+  if (card_index == hot.smugglers_thopter &&
       p.influence[static_cast<int>(Faction::kSpacingGuild)] < 2) {
     draw_cards = 0;
   }
-  if (name == "Fremen Camp") recruited = 0;
-  if (name == "Firm Grip") {
+  if (card_index == hot.fremen_camp) recruited = 0;
+  if (card_index == hot.firm_grip) {
     guild_bump = 0;
     bene_bump = 0;
     fremen_bump = 0;
   }
-  if (name == "Guild Ambassador") {
+  if (card_index == hot.guild_ambassador) {
     spice_gain = 0;
     guild_bump = 0;
   }
@@ -1972,7 +2614,7 @@ int ApplyCardOnPlay(DuneImperiumState& state, int player, int card_index,
   p.solari += solari_gain;
   p.spice += spice_gain;
   p.water += water_gain;
-  p.combat_swords += SumGroupValue(card_index, "on_play", "Swords");
+  p.combat_swords += traits.on_play_swords;
   for (int i = 0; i < intrigue_gain; ++i) {
     DrawIntrigue(state, player);
   }
@@ -1983,94 +2625,95 @@ int ApplyCardOnPlay(DuneImperiumState& state, int player, int card_index,
   ApplyInfluence(state, player, static_cast<int>(Faction::kSpacingGuild), guild_bump);
   ApplyInfluence(state, player, static_cast<int>(Faction::kBeneGesserit), bene_bump);
   ApplyInfluence(state, player, static_cast<int>(Faction::kFremen), fremen_bump);
-  if (gain_one_influence && name != "Shifting Allegiances" &&
-      name != "Power Play" && name != "Missionaria Protectiva") {
+  if (gain_one_influence && card_index != hot.shifting_allegiances &&
+      card_index != hot.power_play && card_index != hot.missionaria_protectiva) {
     SetPendingDecision(state, PendingDecisionType::kChooseFactionInfluence,
                        PendingContinuation::kFinishAgentAction, kAllFactionsMask,
                        PackFactionChoiceData(/*influence_amount=*/1,
                                             /*remaining_choices=*/1));
     return recruited;
   }
-  if (name == "Dune, The Desert Planet") {
+  if (card_index == hot.dune_the_desert_planet) {
     p.spice += 1;
-  } else if (name == "Diplomacy") {
+  } else if (card_index == hot.diplomacy) {
     const int gain = std::min(1, p.troops_supply);
     p.troops_supply -= gain;
     p.troops_garrison += gain;
     recruited += gain;
-  } else if (name == "Reconnaissance") {
+  } else if (card_index == hot.reconnaissance) {
     DrawCardToHand(state, player);
-  } else if (name == "Seek Allies") {
+  } else if (card_index == hot.seek_allies) {
     trash_self = true;
-  } else if (name == "The Voice") {
+  } else if (card_index == hot.the_voice) {
     SetPendingDecision(state, PendingDecisionType::kTheVoiceSpace,
                        PendingContinuation::kFinishAgentAction);
-  } else if (name == "Duncan Idaho") {
+  } else if (card_index == hot.duncan_idaho) {
     if (p.water > 0) {
       SetPendingDecision(state, PendingDecisionType::kModalChoice,
                          PendingContinuation::kFinishAgentActionWithCombatDeploy,
                          kModalDuncanIdaho);
     }
-  } else if (name == "Missionaria Protectiva" &&
+  } else if (card_index == hot.missionaria_protectiva &&
              CountFactionCardsInPlay(p, static_cast<int>(Faction::kBeneGesserit)) >= 2) {
     SetPendingDecision(state, PendingDecisionType::kChooseFactionInfluence,
                        PendingContinuation::kFinishAgentAction, kAllFactionsMask,
                        PackFactionChoiceData(/*influence_amount=*/1,
                                             /*remaining_choices=*/1));
-  } else if (name == "Test of Humanity") {
+  } else if (card_index == hot.test_of_humanity) {
     const int chooser = NextTestOfHumanityChooser(state, player, player);
     if (chooser != -1) {
       SetPendingDecision(state, PendingDecisionType::kTestOfHumanity,
                          PendingContinuation::kFinishAgentAction, player);
       state.current_player_ = chooser;
     }
-  } else if (name == "Spice Smugglers" && p.spice >= 2) {
+  } else if (card_index == hot.spice_smugglers && p.spice >= 2) {
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
                        PendingContinuation::kFinishAgentActionWithCombatDeploy,
                        kModalSpiceSmugglers);
-  } else if (name == "Gene Manipulation") {
+  } else if (card_index == hot.gene_manipulation) {
     SetPendingDecision(state, PendingDecisionType::kChooseTrashCard,
                        PendingContinuation::kFinishAgentActionWithCombatDeploy,
                        /*optional=*/1, /*effect=*/1);
-  } else if (name == "Guild Administrator" || name == "Fedaykin Death Commando") {
+  } else if (card_index == hot.guild_administrator ||
+             card_index == hot.fedaykin_death_commando) {
     SetPendingDecision(state, PendingDecisionType::kChooseTrashCard,
                        PendingContinuation::kFinishAgentActionWithCombatDeploy,
                        /*optional=*/1, /*effect=*/0);
-  } else if (name == "Imperial Spy") {
+  } else if (card_index == hot.imperial_spy) {
     if (p.intrigue.size() < 4 && !p.played_agent_cards.empty() &&
         p.played_agent_cards.back() == card_index) {
       SetPendingDecision(state, PendingDecisionType::kModalChoice,
                          PendingContinuation::kFinishAgentAction,
                          kModalImperialSpy);
     }
-  } else if (name == "Gun Thopter") {
+  } else if (card_index == hot.gun_thopter) {
     for (int opp = 0; opp < state.players_.size(); ++opp) {
       if (opp == player || state.players_[opp].troops_garrison == 0) continue;
       state.players_[opp].troops_garrison -= 1;
       state.players_[opp].troops_supply += 1;
     }
-  } else if (name == "Crysknife") {
+  } else if (card_index == hot.crysknife) {
     p.solari += 1;
-  } else if (name == "Sietch Reverend Mother") {
+  } else if (card_index == hot.sietch_reverend_mother) {
     SetPendingDecision(state, PendingDecisionType::kChooseTrashCard,
                        PendingContinuation::kFinishAgentActionWithCombatDeploy,
                        /*optional=*/1, /*effect=*/0);
-  } else if (name == "Shifting Allegiances") {
+  } else if (card_index == hot.shifting_allegiances) {
     if (p.spice >= 2 &&
         std::any_of(p.influence.begin(), p.influence.end(),
                     [](int influence) { return influence > 0; })) {
       SetPendingDecision(state, PendingDecisionType::kShiftingAllegiancesSource,
                          PendingContinuation::kFinishAgentAction);
     }
-  } else if (name == "Firm Grip") {
+  } else if (card_index == hot.firm_grip) {
     if (p.solari >= 2) {
       SetPendingDecision(state, PendingDecisionType::kFirmGrip,
                          PendingContinuation::kFinishAgentAction);
     }
-  } else if (name == "Guild Ambassador") {
+  } else if (card_index == hot.guild_ambassador) {
     SetPendingDecision(state, PendingDecisionType::kGuildAmbassador,
                        PendingContinuation::kFinishAgentAction);
-  } else if (name == "Reverend Mother Mohiam" &&
+  } else if (card_index == hot.reverend_mother_mohiam &&
              CountFactionCardsInPlay(p, static_cast<int>(Faction::kBeneGesserit)) >= 2) {
     const int chooser = NextOpponentWithHand(state, player, player);
     if (chooser != -1) {
@@ -2079,13 +2722,13 @@ int ApplyCardOnPlay(DuneImperiumState& state, int player, int card_index,
                          std::min(2, static_cast<int>(state.players_[chooser].hand.size())));
       state.current_player_ = chooser;
     }
-  } else if (name == "Fremen Camp") {
+  } else if (card_index == hot.fremen_camp) {
     if (p.spice >= 2) {
       SetPendingDecision(state, PendingDecisionType::kModalChoice,
                          PendingContinuation::kFinishAgentActionWithCombatDeploy,
                          kModalFremenCamp);
     }
-  } else if (name == "Other Memory") {
+  } else if (card_index == hot.other_memory) {
     bool has_bg_discard = false;
     for (int discard_card : p.discard) {
       if (CardHasFactionTag(discard_card,
@@ -2100,11 +2743,11 @@ int ApplyCardOnPlay(DuneImperiumState& state, int player, int card_index,
     } else {
       DrawCardToHand(state, player);
     }
-  } else if (name == "Power Play") {
+  } else if (card_index == hot.power_play) {
     trash_self = true;
   }
 
-  if (name == "Signet Ring") {
+  if (Card(card_index).name == "Signet Ring") {
     TriggerSignetAbility(state, player, recruited);
   }
   if (trash_self && !HasPendingDecision(state) && !p.played_agent_cards.empty() &&
@@ -2286,7 +2929,7 @@ void ApplyLocationEffect(DuneImperiumState& state, int player, SpaceId space,
 void CompleteAgentAction(DuneImperiumState& state, int player, int card_index,
                          SpaceId space) {
   DunePlayerState& p = state.players_[player];
-  state.space_agent_counts_[space][player] += 1;
+  IncrementAgentCount(state, player, space);
   p.next_agent_blocked_space = -1;
   p.dispatch_envoy_active = false;
   p.ignore_agent_occupancy_this_turn = false;
@@ -2372,8 +3015,10 @@ double ConflictRewardHeuristicValue(const ConflictReward& reward) {
   return value;
 }
 
-double ConflictPositionHeuristic(const DuneImperiumState& state, int player) {
-  if (state.current_conflict_ < 0) return 0.0;
+std::array<double, kMaxPlayers> ConflictHeuristicValues(
+    const DuneImperiumState& state) {
+  std::array<double, kMaxPlayers> per_player_value{};
+  if (state.current_conflict_ < 0) return per_player_value;
   const std::array<ConflictReward, 3> rewards =
       ConflictRewardsFor(state.current_conflict_);
   std::array<double, 3> reward_values = {{
@@ -2382,23 +3027,24 @@ double ConflictPositionHeuristic(const DuneImperiumState& state, int player) {
       ConflictRewardHeuristicValue(rewards[2]),
   }};
 
-  std::vector<std::pair<int, int>> strengths;
-  strengths.reserve(state.players_.size());
+  std::array<std::pair<int, int>, kMaxPlayers> strengths{};
+  int strength_count = state.players_.size();
   for (int p = 0; p < state.players_.size(); ++p) {
-    strengths.push_back({ComputeCombatStrength(state.players_[p]), p});
+    strengths[p] = {ComputeCombatStrength(state.players_[p]), p};
   }
-  std::sort(strengths.begin(), strengths.end(),
+  std::sort(strengths.begin(), strengths.begin() + strength_count,
             [](const auto& lhs, const auto& rhs) {
               if (lhs.first != rhs.first) return lhs.first > rhs.first;
               return lhs.second < rhs.second;
             });
-  if (strengths.front().first == 0) return 0.0;
+  if (strength_count == 0 || strengths.front().first == 0) {
+    return per_player_value;
+  }
 
-  std::array<double, kMaxPlayers> per_player_value{};
   int position = 0;
-  for (int index = 0; index < strengths.size();) {
+  for (int index = 0; index < strength_count;) {
     int end = index + 1;
-    while (end < strengths.size() && strengths[end].first == strengths[index].first) {
+    while (end < strength_count && strengths[end].first == strengths[index].first) {
       ++end;
     }
     double group_value = 0.0;
@@ -2420,10 +3066,14 @@ double ConflictPositionHeuristic(const DuneImperiumState& state, int player) {
   } else if (state.phase_ == Phase::kCombatIntrigue) {
     phase_weight = 0.70;
   }
-  return phase_weight * per_player_value[player];
+  for (int player = 0; player < state.players_.size(); ++player) {
+    per_player_value[player] *= phase_weight;
+  }
+  return per_player_value;
 }
 
-double PlayerHeuristicValue(const DuneImperiumState& state, int player) {
+double PlayerHeuristicValue(const DuneImperiumState& state, int player,
+                            double conflict_value) {
   const DunePlayerState& p = state.players_[player];
   double value = p.score;
 
@@ -2459,7 +3109,7 @@ double PlayerHeuristicValue(const DuneImperiumState& state, int player) {
   if (p.dispatch_envoy_active) value += 0.08;
   if (p.acquire_to_topdeck_this_reveal) value += 0.10;
 
-  value += ConflictPositionHeuristic(state, player);
+  value += conflict_value;
   return std::clamp(value, state.GetGame()->MinUtility(), state.GetGame()->MaxUtility());
 }
 
@@ -2469,9 +3119,12 @@ class DuneHeuristicEvaluator : public algorithms::Evaluator {
     if (state.IsTerminal()) return state.Returns();
     const auto* dune_state = dynamic_cast<const DuneImperiumState*>(&state);
     SPIEL_CHECK_TRUE(dune_state != nullptr);
+    const std::array<double, kMaxPlayers> conflict_values =
+        ConflictHeuristicValues(*dune_state);
     std::vector<double> values(dune_state->players_.size());
     for (int player = 0; player < dune_state->players_.size(); ++player) {
-      values[player] = PlayerHeuristicValue(*dune_state, player);
+      values[player] = PlayerHeuristicValue(*dune_state, player,
+                                            conflict_values[player]);
     }
     return values;
   }
@@ -2493,11 +3146,12 @@ class DuneHeuristicEvaluator : public algorithms::Evaluator {
 void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
                                 int intrigue_index) {
   const int intrigue_card = state.players_[player].intrigue[intrigue_index];
-  const std::string name = Card(intrigue_card).name;
+  const HotCardIds& hot = HotCards();
+  const CardTraits& traits = Traits(intrigue_card);
   DunePlayerState& p = state.players_[player];
   MoveIntrigueToDiscard(state, player, intrigue_index);
 
-  if (name == "Bribery") {
+  if (intrigue_card == hot.bribery) {
     SPIEL_CHECK_GE(p.solari, 2);
     p.solari -= 2;
     SetPendingDecision(state, PendingDecisionType::kChooseFactionInfluence,
@@ -2506,55 +3160,58 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
                                             /*remaining_choices=*/1));
     return;
   }
-  if (name == "Bindu Suspension") {
+  if (intrigue_card == hot.bindu_suspension) {
     DrawCardsForCurrentPhase(state, player, 1);
     const int next = NextUnrevealedPlayer(state, player);
     if (next != -1) state.current_player_ = next;
     return;
   }
-  if (name == "Bypass Protocol") {
+  if (intrigue_card == hot.bypass_protocol) {
     SPIEL_CHECK_TRUE(HasBypassProtocolChoice(state, player));
     SetPendingDecision(state, PendingDecisionType::kBypassProtocol,
                        PendingContinuation::kNone);
     return;
   }
-  if (name == "CHOAM Shares") {
+  if (intrigue_card == hot.choam_shares) {
     SPIEL_CHECK_GE(p.solari, 7);
     p.solari -= 7;
     p.score += 1;
     return;
   }
-  if (name == "Refocus") {
+  if (intrigue_card == hot.refocus) {
     if (!p.discard.empty()) {
       p.deck.insert(p.deck.end(), p.discard.begin(), p.discard.end());
       p.discard.clear();
       ShuffleVector(&p.deck, &state.rng());
+      state.InvalidateSortedHiddenDeckCache(player);
     } else if (!p.deck.empty()) {
       ShuffleVector(&p.deck, &state.rng());
+      state.InvalidateSortedHiddenDeckCache(player);
     }
     DrawCardsForCurrentPhase(state, player, 1);
     return;
   }
-  if (name == "Poison Snooper") {
+  if (intrigue_card == hot.poison_snooper) {
     if (p.deck.empty() && !p.discard.empty()) {
       p.deck = p.discard;
       p.discard.clear();
       ShuffleVector(&p.deck, &state.rng());
+      state.InvalidateSortedHiddenDeckCache(player);
     }
     if (p.deck.empty()) return;
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
                        PendingContinuation::kNone, kModalPoisonSnooper);
     return;
   }
-  if (name == "Infiltrate") {
+  if (intrigue_card == hot.infiltrate) {
     p.ignore_agent_occupancy_this_turn = true;
     return;
   }
-  if (name == "Dispatch an Envoy") {
+  if (intrigue_card == hot.dispatch_an_envoy) {
     p.dispatch_envoy_active = true;
     return;
   }
-  if (name == "Charisma") {
+  if (Card(intrigue_card).name == "Charisma") {
     if (state.phase_ == Phase::kRevealTurn) {
       p.reveal_persuasion += 2;
     } else {
@@ -2562,14 +3219,14 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     }
     return;
   }
-  if (name == "Calculated Hire") {
+  if (intrigue_card == hot.calculated_hire) {
     SPIEL_CHECK_GE(p.spice, 1);
     p.spice -= 1;
     p.has_mentat = true;
     p.agents_total += 1;
     return;
   }
-  if (name == "Recruitment Mission") {
+  if (intrigue_card == hot.recruitment_mission) {
     if (state.phase_ == Phase::kRevealTurn) {
       p.reveal_persuasion += 1;
     } else {
@@ -2578,7 +3235,7 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     p.acquire_to_topdeck_this_reveal = true;
     return;
   }
-  if (name == "Reinforcements") {
+  if (intrigue_card == hot.reinforcements) {
     SPIEL_CHECK_GE(p.solari, 3);
     p.solari -= 3;
     const int troops = std::min(3, p.troops_supply);
@@ -2591,7 +3248,7 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     }
     return;
   }
-  if (name == "Rapid Mobilization") {
+  if (intrigue_card == hot.rapid_mobilization) {
     if (p.troops_garrison > 0) {
       SetPendingDecision(state, PendingDecisionType::kCountChoice,
                          PendingContinuation::kNone, kCountRapidMobilization,
@@ -2599,13 +3256,13 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     }
     return;
   }
-  if (name == "Urgent Mission") {
+  if (intrigue_card == hot.urgent_mission) {
     SPIEL_CHECK_TRUE(HasRecallableAgent(state, player));
     SetPendingDecision(state, PendingDecisionType::kRecallOwnAgentSpace,
                        PendingContinuation::kNone);
     return;
   }
-  if (name == "Double Cross") {
+  if (intrigue_card == hot.double_cross) {
     SPIEL_CHECK_GE(p.solari, 1);
     p.solari -= 1;
     const int target = StrongestOpponentWithTroops(state, player);
@@ -2619,7 +3276,7 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     }
     return;
   }
-  if (name == "Water Of Life") {
+  if (intrigue_card == hot.water_of_life) {
     SPIEL_CHECK_GE(p.water, 1);
     SPIEL_CHECK_GE(p.spice, 1);
     p.water -= 1;
@@ -2627,36 +3284,36 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
     DrawCardsForCurrentPhase(state, player, 3);
     return;
   }
-  if (name == "The Sleeper Must Awaken") {
+  if (intrigue_card == hot.the_sleeper_must_awaken) {
     SPIEL_CHECK_GE(p.spice, 4);
     p.spice -= 4;
     p.score += 1;
     return;
   }
 
-  p.solari += SumGroupValue(intrigue_card, "on_play", "Solari");
-  p.spice += SumGroupValue(intrigue_card, "on_play", "Spice");
-  p.water += SumGroupValue(intrigue_card, "on_play", "Water");
-  if (HasRuntimeEffectFlag(intrigue_card, kEffectEmperorBump)) {
+  p.solari += traits.on_play_solari;
+  p.spice += traits.on_play_spice;
+  p.water += traits.on_play_water;
+  if (traits.faction_bumps[static_cast<int>(Faction::kEmperor)] > 0) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kEmperor), 1);
   }
-  if (HasRuntimeEffectFlag(intrigue_card, kEffectSpacingGuildBump)) {
+  if (traits.faction_bumps[static_cast<int>(Faction::kSpacingGuild)] > 0) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kSpacingGuild), 1);
   }
-  if (HasRuntimeEffectFlag(intrigue_card, kEffectBeneGesseritBump)) {
+  if (traits.faction_bumps[static_cast<int>(Faction::kBeneGesserit)] > 0) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kBeneGesserit), 1);
   }
-  if (HasRuntimeEffectFlag(intrigue_card, kEffectFremenBump)) {
+  if (traits.faction_bumps[static_cast<int>(Faction::kFremen)] > 0) {
     ApplyInfluence(state, player, static_cast<int>(Faction::kFremen), 1);
   }
-  if (HasRuntimeEffectFlag(intrigue_card, kEffectGainOneInfluence)) {
+  if (traits.gain_one_influence) {
     SetPendingDecision(state, PendingDecisionType::kChooseFactionInfluence,
                        PendingContinuation::kNone, kAllFactionsMask,
                        PackFactionChoiceData(/*influence_amount=*/1,
                                             /*remaining_choices=*/1));
     return;
   }
-  for (int i = 0; i < SumGroupValue(intrigue_card, "on_play", "Draw card"); ++i) {
+  for (int i = 0; i < traits.on_play_draw; ++i) {
     DrawCardsForCurrentPhase(state, player, 1);
   }
 }
@@ -2664,36 +3321,37 @@ void ApplySupportedPlotIntrigue(DuneImperiumState& state, int player,
 void ApplySupportedCombatIntrigue(DuneImperiumState& state, int player,
                                   int intrigue_index) {
   const int intrigue_card = state.players_[player].intrigue[intrigue_index];
-  const std::string name = Card(intrigue_card).name;
+  const HotCardIds& hot = HotCards();
+  const CardTraits& traits = Traits(intrigue_card);
   DunePlayerState& p = state.players_[player];
   MoveIntrigueToDiscard(state, player, intrigue_index);
 
-  if (name == "Allied Armada") {
+  if (intrigue_card == hot.allied_armada) {
     SPIEL_CHECK_GE(p.spice, 2);
     p.spice -= 2;
     p.combat_swords += 7;
     return;
   }
-  if (name == "Private Army") {
+  if (intrigue_card == hot.private_army) {
     SPIEL_CHECK_GE(p.spice, 2);
     p.spice -= 2;
     p.combat_swords += 5;
     return;
   }
-  if (name == "Staged Incident") {
+  if (intrigue_card == hot.staged_incident) {
     SPIEL_CHECK_GE(p.troops_conflict, 3);
     p.troops_conflict -= 3;
     p.troops_supply += 3;
     p.score += 1;
     return;
   }
-  if (name == "Master Tactician") {
+  if (intrigue_card == hot.master_tactician) {
     SetPendingDecision(state, PendingDecisionType::kModalChoice,
                        PendingContinuation::kNone, kModalMasterTactician);
     return;
   }
 
-  p.combat_swords += SumGroupValue(intrigue_card, "on_play", "Swords");
+  p.combat_swords += traits.on_play_swords;
 }
 
 }  // namespace
@@ -3018,17 +3676,16 @@ std::string DuneImperiumState::InformationStateString(Player player) const {
   AppendDenseVector(&out, players_[player].intrigue);
   out.push_back('|');
   AppendDenseVector(&out, players_[player].discard);
-  std::vector<int> sorted_deck = players_[player].deck;
+  const absl::InlinedVector<int, 32>& sorted_deck =
+      SortedHiddenDeckForPlayer(player);
   if (IsPaul(players_[player]) && !players_[player].deck.empty()) {
-    const int top_card = sorted_deck.back();
-    sorted_deck.pop_back();
     out.push_back('|');
-    AppendDenseVector(&out, SortedCards(sorted_deck));
+    AppendDenseVector(&out, sorted_deck);
     out.push_back('|');
-    absl::StrAppend(&out, top_card);
+    absl::StrAppend(&out, players_[player].deck.back());
   } else {
     out.push_back('|');
-    AppendDenseVector(&out, SortedCards(sorted_deck));
+    AppendDenseVector(&out, sorted_deck);
     out.push_back('|');
   }
   if (IsBaronVladimir(players_[player]) &&
@@ -3054,6 +3711,7 @@ absl::string_view DuneImperiumState::InformationStateStringView(
 
 std::array<uint64_t, 2> DuneImperiumState::InformationStateHash(
     Player player) const {
+  ScopedPerfTimer timer(PerfMetric::kInformationStateHash);
   SPIEL_CHECK_GE(player, 0);
   SPIEL_CHECK_LT(player, players_.size());
   if (!information_state_hash_cache_valid_[player]) {
@@ -3165,6 +3823,7 @@ absl::string_view DuneImperiumState::ObservationStringView(
 
 std::array<uint64_t, 2> DuneImperiumState::ObservationHash(
     Player player) const {
+  ScopedPerfTimer timer(PerfMetric::kObservationHash);
   SPIEL_CHECK_GE(player, 0);
   SPIEL_CHECK_LT(player, players_.size());
   if (!observation_hash_cache_valid_[player]) {
@@ -3179,6 +3838,7 @@ std::array<uint64_t, 2> DuneImperiumState::ObservationHash(
 
 void DuneImperiumState::ObservationTensor(Player player,
                                           absl::Span<float> values) const {
+  ScopedPerfTimer timer(PerfMetric::kObservationTensor);
   SPIEL_CHECK_EQ(values.size(), kObservationTensorSize);
   std::fill(values.begin(), values.end(), 0.0f);
   const float max_card_id =
@@ -3299,7 +3959,12 @@ void DuneImperiumState::ObservationTensor(Player player,
             : nullptr;
     push_player(ps);
   }
-  std::vector<float> hand_hist(Manifest().cards.size(), 0.0f);
+  if (hand_hist_scratch_.size() != Manifest().cards.size()) {
+    hand_hist_scratch_.assign(Manifest().cards.size(), 0.0f);
+  } else {
+    std::fill(hand_hist_scratch_.begin(), hand_hist_scratch_.end(), 0.0f);
+  }
+  std::vector<float>& hand_hist = hand_hist_scratch_;
   for (int card : players_[player].hand) {
     hand_hist[card] += 1.0f;
   }
@@ -3325,6 +3990,7 @@ void DuneImperiumState::ObservationTensor(Player player,
 
 std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
     int player_id, std::function<double()> rng) const {
+  ScopedPerfTimer timer(PerfMetric::kResampleFromInfostate);
   SPIEL_CHECK_GE(player_id, 0);
   SPIEL_CHECK_LT(player_id, players_.size());
   std::unique_ptr<DuneImperiumState> sampled(new DuneImperiumState(*this));
@@ -3345,18 +4011,22 @@ std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
       } else {
         ShuffleWithSampler(&player.deck, rng);
       }
+      sampled->InvalidateSortedHiddenDeckCache(p);
       continue;
     }
-    std::vector<int> hidden_cards = player.hand;
+    absl::InlinedVector<int, 48> hidden_cards(player.hand.begin(),
+                                              player.hand.end());
     hidden_cards.insert(hidden_cards.end(), player.deck.begin(), player.deck.end());
     ShuffleWithSampler(&hidden_cards, rng);
     player.hand.assign(hidden_cards.begin(),
                        hidden_cards.begin() + player.hand.size());
     player.deck.assign(hidden_cards.begin() + player.hand.size(),
                        hidden_cards.end());
+    sampled->InvalidateSortedHiddenDeckCache(p);
   }
 
-  std::vector<int> unknown_intrigue = sampled->intrigue_deck_;
+  absl::InlinedVector<int, 48> unknown_intrigue(sampled->intrigue_deck_.begin(),
+                                                sampled->intrigue_deck_.end());
   for (int p = 0; p < sampled->players_.size(); ++p) {
     if (p == player_id) continue;
     unknown_intrigue.insert(unknown_intrigue.end(),
@@ -3384,7 +4054,7 @@ std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
       continue;
     }
     if (p == player_id || player.baron_bonus_revealed) continue;
-    std::vector<int> factions = {0, 1, 2, 3};
+    absl::InlinedVector<int, 4> factions = {0, 1, 2, 3};
     ShuffleWithSampler(&factions, rng);
     player.hidden_factions[0] = factions[0];
     player.hidden_factions[1] = factions[1];
@@ -3403,23 +4073,19 @@ std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
 }
 
 std::unique_ptr<State> DuneImperiumState::Clone() const {
+  ScopedPerfTimer timer(PerfMetric::kClone);
   return std::unique_ptr<State>(new DuneImperiumState(*this));
 }
 
 std::array<uint64_t, 2> DuneImperiumState::GuidedEvaluatorCacheKey() const {
-  const std::string rng_state = SerializeRng(rng_);
+  LegalActionsView();
+  std::array<std::array<uint64_t, 2>, kMaxPlayers> observation_keys{};
+  for (int player = 0; player < players_.size(); ++player) {
+    observation_keys[player] = ObservationHash(player);
+  }
   auto hash_with_salt = [&](uint64_t salt) {
     return absl::HashOf(
-        salt, static_cast<int>(phase_), round_, first_player_, current_player_,
-        combat_priority_player_, consecutive_combat_passes_,
-        static_cast<int>(pending_decision_),
-        static_cast<int>(pending_continuation_), continuation_arg_,
-        pending_arg0_, pending_arg1_, reveal_resolution_index_,
-        current_conflict_, current_conflict_control_space_,
-        most_recent_reveal_player_, high_council_seats_taken_, imperium_row_,
-        alliance_owner_, control_owner_, maker_bonus_spice_,
-        space_agent_counts_, imperium_deck_, intrigue_deck_, intrigue_discard_,
-        conflict_deck_, queued_decisions_, players_, rng_state);
+        salt, current_player_, legal_actions_cache_, observation_keys);
   };
   return {hash_with_salt(0x243f6a8885a308d3ULL),
           hash_with_salt(0x13198a2e03707344ULL)};
@@ -3473,12 +4139,19 @@ void DiscardRoundCards(DunePlayerState* player) {
 
 }  // namespace
 
-std::vector<Action> DuneImperiumState::LegalActions() const {
-  if (phase_ == Phase::kSetupChance) return {kSetupChanceAction};
-  if (phase_ == Phase::kTerminal) return {};
-  if (legal_actions_cache_valid_) return legal_actions_cache_;
+void DuneImperiumState::RecomputeLegalActionsCache() const {
+  ScopedPerfTimer timer(PerfMetric::kLegalActions);
+  legal_actions_cache_valid_ = true;
+  std::vector<Action>& actions = legal_actions_cache_;
+  actions.clear();
+  if (phase_ == Phase::kSetupChance) {
+    actions.push_back(kSetupChanceAction);
+    return;
+  }
+  if (phase_ == Phase::kTerminal) {
+    return;
+  }
 
-  std::vector<Action> actions;
   actions.reserve(128);
   if (HasPendingDecision(*this)) {
     const DunePlayerState& player = players_[current_player_];
@@ -3532,7 +4205,9 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
       case PendingDecisionType::kDemandRespect:
         for (int faction = 0; faction < kNumFactions; ++faction) {
           actions.push_back(kActionChooseDemandRespectBase + faction);
-          if (player.spice >= 2) {
+        }
+        if (player.spice >= 2) {
+          for (int faction = 0; faction < kNumFactions; ++faction) {
             actions.push_back(kActionChooseDemandRespectBase + 4 + faction);
           }
         }
@@ -3644,14 +4319,12 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
       case PendingDecisionType::kNone:
         break;
     }
-    std::sort(actions.begin(), actions.end());
-    legal_actions_cache_ = actions;
-    legal_actions_cache_valid_ = true;
-    return legal_actions_cache_;
+    return;
   }
 
   const DunePlayerState& player = players_[current_player_];
   if (phase_ == Phase::kCombatIntrigue) {
+    actions.push_back(kActionCombatPass);
     for (int intrigue_index = 0;
          intrigue_index < player.intrigue.size() &&
          intrigue_index < kMaxIntrigueCardsForEncoding;
@@ -3661,13 +4334,11 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
         actions.push_back(kActionPlayCombatIntrigueBase + intrigue_index);
       }
     }
-    actions.push_back(kActionCombatPass);
-    std::sort(actions.begin(), actions.end());
-    legal_actions_cache_ = actions;
-    legal_actions_cache_valid_ = true;
-    return legal_actions_cache_;
+    return;
   }
   if (phase_ == Phase::kRevealTurn) {
+    const HotCardIds& hot = HotCards();
+    actions.push_back(kActionEndReveal);
     for (int slot = 0; slot < kImperiumRowSize; ++slot) {
       const int card = imperium_row_[slot];
       if (card == -1) continue;
@@ -3676,12 +4347,11 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
         actions.push_back(kActionBuyBase + slot);
       }
     }
-    const int liaison = FindCardIndexByNameAndType("Arrakis Liaison", CardType::kOther);
+    const int liaison = hot.arrakis_liaison;
     if (player.reveal_persuasion >= ManualPersuasionCost(liaison)) {
       actions.push_back(kBuyArrakisLiaison);
     }
-    const int spice_must_flow =
-        FindCardIndexByNameAndType("The Spice Must Flow", CardType::kOther);
+    const int spice_must_flow = hot.the_spice_must_flow;
     if (player.reveal_persuasion >=
         ManualPersuasionCost(spice_must_flow) - player.spice_must_flow_discount) {
       actions.push_back(kBuySpiceMustFlow);
@@ -3700,67 +4370,54 @@ std::vector<Action> DuneImperiumState::LegalActions() const {
         actions.push_back(kActionPlayPlotIntrigueBase + intrigue_index);
       }
     }
-    actions.push_back(kActionEndReveal);
-    std::sort(actions.begin(), actions.end());
-    legal_actions_cache_ = actions;
-    legal_actions_cache_valid_ = true;
-    return legal_actions_cache_;
+    return;
   }
 
   SPIEL_CHECK_TRUE(phase_ == Phase::kPlayerTurns);
   const SpaceMask available_space_mask =
       AvailableSpaceMaskForPlayer(*this, current_player_);
+  std::array<SpaceMask, kMaxHandCardsForEncoding> playable_masks{};
+  const int hand_limit =
+      std::min<int>(player.hand.size(), kMaxHandCardsForEncoding);
   bool has_agent_placement = false;
-  for (int card : player.hand) {
-    if (PlayableSpaceMaskForCard(*this, current_player_, card,
-                                 available_space_mask) != 0) {
-      has_agent_placement = true;
-      break;
-    }
+  for (int hand_index = 0; hand_index < hand_limit; ++hand_index) {
+    const SpaceMask legal_space_mask = PlayableSpaceMaskForCard(
+        *this, current_player_, player.hand[hand_index], available_space_mask);
+    playable_masks[hand_index] = legal_space_mask;
+    has_agent_placement |= legal_space_mask != 0;
   }
   if (!has_agent_placement) {
     actions.push_back(kActionRevealTurn);
   }
-  for (int intrigue_index = 0;
-       intrigue_index < player.intrigue.size() &&
-       intrigue_index < kMaxIntrigueCardsForEncoding;
-       ++intrigue_index) {
-    if (IsSupportedPlotIntrigue(*this, current_player_,
-                                player.intrigue[intrigue_index])) {
-      actions.push_back(kActionPlayPlotIntrigueBase + intrigue_index);
-    }
-  }
-  for (int hand_index = 0;
-       hand_index < player.hand.size() && hand_index < kMaxHandCardsForEncoding;
-       ++hand_index) {
-    const int card = player.hand[hand_index];
-    SpaceMask legal_space_mask =
-        PlayableSpaceMaskForCard(*this, current_player_, card, available_space_mask);
+  for (int hand_index = 0; hand_index < hand_limit; ++hand_index) {
+    SpaceMask legal_space_mask = playable_masks[hand_index];
     while (legal_space_mask != 0) {
       const int space = __builtin_ctz(legal_space_mask);
       actions.push_back(kActionPlayAgentBase + hand_index * kNumBoardSpaces + space);
       legal_space_mask &= (legal_space_mask - 1);
     }
   }
-  std::sort(actions.begin(), actions.end());
-  legal_actions_cache_ = actions;
-  legal_actions_cache_valid_ = true;
+  for (int intrigue_index = 0;
+       intrigue_index < player.intrigue.size() &&
+       intrigue_index < kMaxIntrigueCardsForEncoding;
+       ++intrigue_index) {
+      if (IsSupportedPlotIntrigue(*this, current_player_,
+                                  player.intrigue[intrigue_index])) {
+        actions.push_back(kActionPlayPlotIntrigueBase + intrigue_index);
+      }
+    }
+}
+
+std::vector<Action> DuneImperiumState::LegalActions() const {
+  if (!legal_actions_cache_valid_) {
+    RecomputeLegalActionsCache();
+  }
   return legal_actions_cache_;
 }
 
 absl::Span<const Action> DuneImperiumState::LegalActionsView() const {
-  if (phase_ == Phase::kSetupChance) {
-    legal_actions_cache_ = {kSetupChanceAction};
-    legal_actions_cache_valid_ = true;
-    return legal_actions_cache_;
-  }
-  if (phase_ == Phase::kTerminal) {
-    legal_actions_cache_.clear();
-    legal_actions_cache_valid_ = true;
-    return legal_actions_cache_;
-  }
   if (!legal_actions_cache_valid_) {
-    LegalActions();
+    RecomputeLegalActionsCache();
   }
   return legal_actions_cache_;
 }
@@ -3867,12 +4524,28 @@ std::unique_ptr<State> DuneImperiumGame::DeserializeState(
   state->space_agent_counts_ =
       j.at("space_agent_counts")
           .get<std::array<std::array<int, kMaxPlayers>, kNumBoardSpaces>>();
-  state->imperium_deck_ = j.at("imperium_deck").get<std::vector<int>>();
-  state->intrigue_deck_ = j.at("intrigue_deck").get<std::vector<int>>();
-  state->intrigue_discard_ = j.at("intrigue_discard").get<std::vector<int>>();
-  state->conflict_deck_ = j.at("conflict_deck").get<std::vector<int>>();
-  state->queued_decisions_ =
-      j.value("queued_decisions", std::vector<std::array<int, 5>>{});
+  {
+    const std::vector<int> deck = j.at("imperium_deck").get<std::vector<int>>();
+    state->imperium_deck_.assign(deck.begin(), deck.end());
+  }
+  {
+    const std::vector<int> deck = j.at("intrigue_deck").get<std::vector<int>>();
+    state->intrigue_deck_.assign(deck.begin(), deck.end());
+  }
+  {
+    const std::vector<int> discard =
+        j.at("intrigue_discard").get<std::vector<int>>();
+    state->intrigue_discard_.assign(discard.begin(), discard.end());
+  }
+  {
+    const std::vector<int> deck = j.at("conflict_deck").get<std::vector<int>>();
+    state->conflict_deck_.assign(deck.begin(), deck.end());
+  }
+  {
+    const std::vector<std::array<int, 5>> queued =
+        j.value("queued_decisions", std::vector<std::array<int, 5>>{});
+    state->queued_decisions_.assign(queued.begin(), queued.end());
+  }
   state->players_.clear();
   for (const json& entry : j.at("players")) {
     DunePlayerState p;
@@ -3885,12 +4558,32 @@ std::unique_ptr<State> DuneImperiumGame::DeserializeState(
     p.influence_vp_awarded =
         entry.at("influence_vp_awarded").get<std::array<bool, kNumFactions>>();
     p.controls = entry.at("controls").get<std::array<bool, kNumControlSpaces>>();
-    p.deck = entry.at("deck").get<std::vector<int>>();
-    p.discard = entry.at("discard").get<std::vector<int>>();
-    p.hand = entry.at("hand").get<std::vector<int>>();
-    p.intrigue = entry.at("intrigue").get<std::vector<int>>();
-    p.played_agent_cards = entry.at("played_agent_cards").get<std::vector<int>>();
-    p.revealed_cards = entry.at("revealed_cards").get<std::vector<int>>();
+    {
+      const std::vector<int> deck = entry.at("deck").get<std::vector<int>>();
+      p.deck.assign(deck.begin(), deck.end());
+    }
+    {
+      const std::vector<int> discard = entry.at("discard").get<std::vector<int>>();
+      p.discard.assign(discard.begin(), discard.end());
+    }
+    {
+      const std::vector<int> hand = entry.at("hand").get<std::vector<int>>();
+      p.hand.assign(hand.begin(), hand.end());
+    }
+    {
+      const std::vector<int> intrigue = entry.at("intrigue").get<std::vector<int>>();
+      p.intrigue.assign(intrigue.begin(), intrigue.end());
+    }
+    {
+      const std::vector<int> played =
+          entry.at("played_agent_cards").get<std::vector<int>>();
+      p.played_agent_cards.assign(played.begin(), played.end());
+    }
+    {
+      const std::vector<int> revealed =
+          entry.at("revealed_cards").get<std::vector<int>>();
+      p.revealed_cards.assign(revealed.begin(), revealed.end());
+    }
     p.hidden_factions = entry.at("hidden_factions").get<std::array<int, 2>>();
     p.troops_supply = entry.at("troops_supply").get<int>();
     p.troops_garrison = entry.at("troops_garrison").get<int>();
@@ -3920,6 +4613,7 @@ std::unique_ptr<State> DuneImperiumGame::DeserializeState(
         entry.at("guaranteed_mentat_next_round").get<bool>();
     state->players_.push_back(std::move(p));
   }
+  state->RebuildDerivedStateCaches();
   return state;
 }
 
@@ -3932,6 +4626,7 @@ void AddStartingDeck(DuneImperiumState& state, int player) {
     }
   }
   ShuffleVector(&state.players_[player].deck, &state.rng());
+  state.InvalidateSortedHiddenDeckCache(player);
 }
 
 }  // namespace
@@ -3940,8 +4635,14 @@ void DuneImperiumState::ApplySetupChance() {
   players_.assign(parent_game_.players(), {});
   first_player_ = std::uniform_int_distribution<int>(0, players_.size() - 1)(
       rng_);
-  imperium_deck_ = GetBaseImperiumDeck();
-  intrigue_deck_ = GetBaseIntrigueDeck();
+  {
+    const std::vector<int> imperium_deck = GetBaseImperiumDeck();
+    imperium_deck_.assign(imperium_deck.begin(), imperium_deck.end());
+  }
+  {
+    const std::vector<int> intrigue_deck = GetBaseIntrigueDeck();
+    intrigue_deck_.assign(intrigue_deck.begin(), intrigue_deck.end());
+  }
   ShuffleVector(&imperium_deck_, &rng_);
   ShuffleVector(&intrigue_deck_, &rng_);
 
@@ -3991,6 +4692,9 @@ void DuneImperiumState::ApplySetupChance() {
 }
 
 void DuneImperiumState::StartRound() {
+  occupied_space_mask_ = 0;
+  player_agent_space_mask_.fill(0);
+  enemy_agent_space_mask_.fill(0);
   for (auto& counts : space_agent_counts_) counts.fill(0);
   reveal_resolution_index_ = -1;
   high_council_seats_taken_ = 0;
@@ -4299,6 +5003,7 @@ void DuneImperiumState::MoveToNextCombatPlayer() {
 }
 
 void DuneImperiumState::DoApplyAction(Action action) {
+  ScopedPerfTimer timer(PerfMetric::kApplyAction);
   InvalidateCachedViews();
   if (HasPendingDecision(*this)) {
     DunePlayerState& player = players_[current_player_];
@@ -4331,7 +5036,7 @@ void DuneImperiumState::DoApplyAction(Action action) {
       return;
     }
     if (pending_decision_ == PendingDecisionType::kBypassProtocol) {
-      const std::vector<BypassChoice> options =
+      const absl::InlinedVector<BypassChoice, 14> options =
           BypassProtocolChoices(*this, current_player_);
       const auto it = std::find_if(options.begin(), options.end(),
                                    [action](const BypassChoice& option) {
@@ -4478,7 +5183,8 @@ void DuneImperiumState::DoApplyAction(Action action) {
       SPIEL_CHECK_LT(action, kActionChooseBoardSpaceBase + kNumBoardSpaces);
       const int recalled_space = action - kActionChooseBoardSpaceBase;
       SPIEL_CHECK_GT(space_agent_counts_[recalled_space][current_player_], 0);
-      space_agent_counts_[recalled_space][current_player_] -= 1;
+      DecrementAgentCount(*this, current_player_,
+                          static_cast<SpaceId>(recalled_space));
       player.agents_used = std::max(0, player.agents_used - 1);
       ClearPendingDecision(*this);
       return;
@@ -4594,7 +5300,8 @@ void DuneImperiumState::DoApplyAction(Action action) {
       SPIEL_CHECK_NE(source_space, pending_arg0_);
       SPIEL_CHECK_GT(
           space_agent_counts_[source_space][current_player_], 0);
-      space_agent_counts_[source_space][current_player_] -= 1;
+      DecrementAgentCount(*this, current_player_,
+                          static_cast<SpaceId>(source_space));
       ClearPendingDecision(*this);
       CompleteAgentAction(*this, current_player_, pending_arg1_, destination);
       return;
@@ -4618,6 +5325,7 @@ void DuneImperiumState::DoApplyAction(Action action) {
           } else {
             SPIEL_CHECK_FALSE(player.deck.empty());
             player.deck.pop_back();
+            InvalidateSortedHiddenDeckCache(current_player_);
           }
           AdvanceAfterDecision();
           return;
@@ -4855,6 +5563,7 @@ void DuneImperiumState::DoApplyAction(Action action) {
       player.reveal_persuasion -= cost;
       if (player.acquire_to_topdeck_this_reveal) {
         player.deck.push_back(card_index);
+        InvalidateSortedHiddenDeckCache(current_player_);
       } else {
         player.discard.push_back(card_index);
       }
@@ -4922,6 +5631,35 @@ void DuneImperiumState::DoApplyAction(Action action) {
 
 std::shared_ptr<algorithms::Evaluator> MakeDuneImperiumHeuristicEvaluator() {
   return std::make_shared<DuneHeuristicEvaluator>();
+}
+
+DunePerfStatsSnapshot GetDuneImperiumPerfStats() {
+  DunePerfStatsSnapshot snapshot;
+  snapshot.clone = SnapshotMetric(PerfMetric::kClone);
+  snapshot.resample_from_infostate =
+      SnapshotMetric(PerfMetric::kResampleFromInfostate);
+  snapshot.legal_actions = SnapshotMetric(PerfMetric::kLegalActions);
+  snapshot.apply_action = SnapshotMetric(PerfMetric::kApplyAction);
+  snapshot.information_state_hash =
+      SnapshotMetric(PerfMetric::kInformationStateHash);
+  snapshot.observation_hash = SnapshotMetric(PerfMetric::kObservationHash);
+  snapshot.observation_tensor = SnapshotMetric(PerfMetric::kObservationTensor);
+  return snapshot;
+}
+
+void ResetDuneImperiumPerfStats() {
+  for (PerfCounterState& counter : PerfCounters()) {
+    counter.calls.store(0, std::memory_order_relaxed);
+    counter.total_nanos.store(0, std::memory_order_relaxed);
+  }
+}
+
+bool DuneImperiumPerfEnabled() {
+  return PerfCountersEnabled().load(std::memory_order_relaxed);
+}
+
+void SetDuneImperiumPerfEnabled(bool enabled) {
+  PerfCountersEnabled().store(enabled, std::memory_order_relaxed);
 }
 
 }  // namespace dune_imperium

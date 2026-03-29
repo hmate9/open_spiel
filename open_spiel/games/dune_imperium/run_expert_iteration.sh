@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then
+    exec bash "$0" "$@"
+  fi
+  echo "run_expert_iteration.sh requires bash." >&2
+  exit 1
+fi
+
 set -euo pipefail
 
 # Runs the Dune: Imperium expert-iteration loop until interrupted.
@@ -7,28 +16,41 @@ set -euo pipefail
 # 1. Configure and build the local repo in Release mode.
 # 2. Generate a bootstrap ISMCTS dataset if no prior checkpoint exists.
 # 3. Train a student checkpoint from the latest round's dataset.
-# 4. Use that checkpoint to guide the next round's Python ISMCTS self-play.
+# 4. Use that checkpoint to guide the next round's checkpoint-guided self-play.
 # 5. Repeat forever, or until MAX_NEW_ROUNDS is reached.
 #
 # Common environment overrides:
 #   WORK_ROOT=/tmp/dune_expert_iteration
 #   BUILD_DIR=build-opt
+#   BUILD_JOBS=12
+#   OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON
+#   LIBTORCH_CMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')"
 #   SELFPLAY_NUM_GAMES=1000
-#   SELFPLAY_WORKERS=4
+#   SELFPLAY_WORKERS=1
 #   GAMES_PER_SHARD=100
 #   BOOTSTRAP_MAX_SIMULATIONS=512
 #   GUIDED_MAX_SIMULATIONS=64
+#   GUIDED_BACKEND=cpp
+#   GUIDED_BATCH_SIZE=4
+#   GUIDED_THREADS=1
+#   GUIDED_CACHE_SHARDS=8
+#   GUIDED_CONCURRENT_GAMES=10
 #   MAX_WORLD_SAMPLES=16
 #   BOOTSTRAP_EVALUATOR_TYPE=heuristic
 #   GUIDED_CHILD_SELECTION_POLICY=puct
 #   BATCH_SIZE=1024
 #   EPOCHS=50
-#   DEVICE=auto
-#   SELFPLAY_DEVICE=auto
-#   TRAIN_DEVICE=auto
+#   MODEL_HIDDEN_SIZES=512,512,512
+#   DEVICE=mps
+#   SELFPLAY_DEVICE=mps
+#   EVAL_DEVICE=mps
+#   EVAL_STUDENT_DEVICE=cpu
+#   TRAIN_DEVICE=mps
 #   SELFPLAY_PROGRESS_SECONDS=30
 #   CENTRAL_PROGRESS_SECONDS=30
 #   EVAL_GAMES_PER_ROTATION=0
+#   EVAL_CONCURRENT_GAMES=10
+#   EVAL_COLLECT_DIAGNOSTICS=0
 #   MAX_NEW_ROUNDS=0
 
 log() {
@@ -41,6 +63,67 @@ round_log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" | tee -a "${log_path}"
 }
 
+ACTIVE_BACKGROUND_PIDS=()
+SHUTDOWN_SIGNAL=""
+
+register_background_pid() {
+  local pid="$1"
+  ACTIVE_BACKGROUND_PIDS+=("${pid}")
+}
+
+unregister_background_pid() {
+  local target="$1"
+  local pid
+  local -a kept=()
+
+  for pid in "${ACTIVE_BACKGROUND_PIDS[@]}"; do
+    if [[ "${pid}" != "${target}" ]]; then
+      kept+=("${pid}")
+    fi
+  done
+  ACTIVE_BACKGROUND_PIDS=("${kept[@]}")
+}
+
+terminate_active_background_jobs() {
+  local signal="$1"
+  local pid
+
+  for pid in "${ACTIVE_BACKGROUND_PIDS[@]}"; do
+    kill -"${signal}" "${pid}" 2>/dev/null || true
+    if command -v pkill >/dev/null 2>&1; then
+      pkill -"${signal}" -P "${pid}" 2>/dev/null || true
+    fi
+  done
+}
+
+cleanup_background_jobs() {
+  local exit_code="$?"
+
+  trap - EXIT INT TERM HUP
+  if ((${#ACTIVE_BACKGROUND_PIDS[@]} > 0)); then
+    terminate_active_background_jobs TERM
+    sleep 0.2
+    terminate_active_background_jobs KILL
+  fi
+  return "${exit_code}"
+}
+
+handle_shutdown_signal() {
+  local signal="$1"
+  local exit_code="$2"
+
+  if [[ -z "${SHUTDOWN_SIGNAL}" ]]; then
+    SHUTDOWN_SIGNAL="${signal}"
+    log "Received ${signal}; stopping active child processes"
+  fi
+  exit "${exit_code}"
+}
+
+trap cleanup_background_jobs EXIT
+trap 'handle_shutdown_signal INT 130' INT
+trap 'handle_shutdown_signal TERM 143' TERM
+trap 'handle_shutdown_signal HUP 129' HUP
+
 detect_build_jobs() {
   if command -v getconf >/dev/null 2>&1; then
     getconf _NPROCESSORS_ONLN 2>/dev/null || true
@@ -50,6 +133,40 @@ detect_build_jobs() {
     sysctl -n hw.ncpu 2>/dev/null || true
     return
   fi
+}
+
+cmake_bool_enabled() {
+  local normalized
+  normalized="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  case "${normalized}" in
+    1|ON|TRUE|YES)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+detect_torch_mps_available() {
+  python3 - <<'PY'
+try:
+  import torch
+except Exception:
+  print("0")
+  raise SystemExit(0)
+print("1" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "0")
+PY
+}
+
+default_torch_cmake_prefix_path() {
+  python3 - <<'PY'
+try:
+  import torch
+except Exception:
+  raise SystemExit(0)
+print(getattr(torch.utils, "cmake_prefix_path", ""))
+PY
 }
 
 round_tag() {
@@ -73,6 +190,63 @@ find_last_completed_round() {
     fi
   done
   printf '%d\n' "${last}"
+}
+
+round_dataset_is_complete() {
+  local round_dir="$1"
+  local expected_games="$2"
+  python3 - "${round_dir}" "${expected_games}" <<'PY'
+from pathlib import Path
+import sys
+
+import numpy as np
+
+
+round_dir = Path(sys.argv[1])
+expected_games = int(sys.argv[2])
+data_dir = round_dir / "data"
+
+if expected_games < 0 or not data_dir.is_dir():
+  sys.exit(1)
+
+shard_paths = sorted(path for path in data_dir.rglob("shard_*.npz") if path.is_file())
+if not shard_paths:
+  sys.exit(1)
+
+# A round is trainable only when every expected game id is present exactly once
+# across the worker shard directories. That lets us recover from interrupted
+# training without silently accepting partial self-play output.
+expected_ids = set(range(expected_games))
+seen_ids = set()
+for shard_path in shard_paths:
+  with np.load(shard_path) as shard:
+    seen_ids.update(int(game_id) for game_id in shard["game_id"].tolist())
+
+if seen_ids != expected_ids:
+  missing_count = len(expected_ids - seen_ids)
+  extra_count = len(seen_ids - expected_ids)
+  print(
+      f"incomplete_dataset missing_game_ids={missing_count} "
+      f"unexpected_game_ids={extra_count}",
+      file=sys.stderr,
+  )
+  sys.exit(1)
+PY
+}
+
+archive_partial_round_dir() {
+  local round_dir="$1"
+  local archive_dir timestamp
+
+  timestamp="$(date '+%s')"
+  archive_dir="${round_dir}.partial.${timestamp}"
+  while [[ -e "${archive_dir}" ]]; do
+    timestamp="$((timestamp + 1))"
+    archive_dir="${round_dir}.partial.${timestamp}"
+  done
+
+  log "Archiving incomplete round directory to ${archive_dir}"
+  mv "${round_dir}" "${archive_dir}"
 }
 
 summarize_selfplay_progress() {
@@ -127,8 +301,39 @@ monitor_selfplay_progress() {
 }
 
 configure_release_build() {
+  local -a cmake_args=(-DBUILD_TYPE=Release)
+  local cache_path cached_source expected_source stale_build_dir
+
+  if cmake_bool_enabled "${OPEN_SPIEL_BUILD_WITH_LIBTORCH}"; then
+    if [[ -z "${LIBTORCH_CMAKE_PREFIX_PATH}" ]]; then
+      LIBTORCH_CMAKE_PREFIX_PATH="$(default_torch_cmake_prefix_path)"
+    fi
+    cmake_args+=(-DOPEN_SPIEL_BUILD_WITH_LIBTORCH=ON)
+    if [[ -n "${LIBTORCH_CMAKE_PREFIX_PATH}" ]]; then
+      cmake_args+=(-DCMAKE_PREFIX_PATH="${LIBTORCH_CMAKE_PREFIX_PATH}")
+      log "Using libtorch CMake prefix ${LIBTORCH_CMAKE_PREFIX_PATH}"
+    fi
+  else
+    cmake_args+=(-DOPEN_SPIEL_BUILD_WITH_LIBTORCH=OFF)
+  fi
+
+  cache_path="${BUILD_DIR}/CMakeCache.txt"
+  expected_source="${REPO_ROOT}/open_spiel"
+  if [[ -f "${cache_path}" ]]; then
+    cached_source="$(
+      sed -n 's#^CMAKE_HOME_DIRECTORY:INTERNAL=##p' "${cache_path}" | head -n 1
+    )"
+    if [[ -n "${cached_source}" && "${cached_source}" != "${expected_source}" ]]; then
+      stale_build_dir="${BUILD_DIR}.stale.$(date +%s)"
+      log \
+        "Archiving stale build directory ${BUILD_DIR} " \
+        "(cached source ${cached_source}) to ${stale_build_dir}"
+      mv "${BUILD_DIR}" "${stale_build_dir}"
+    fi
+  fi
+
   log "Configuring Release build in ${BUILD_DIR}"
-  BUILD_TYPE=Release cmake -S open_spiel -B "${BUILD_DIR}" -DBUILD_TYPE=Release
+  BUILD_TYPE=Release cmake -S open_spiel -B "${BUILD_DIR}" "${cmake_args[@]}"
 
   log "Building pyspiel and dune_imperium_test with ${BUILD_JOBS} jobs"
   cmake --build "${BUILD_DIR}" --config Release \
@@ -138,6 +343,26 @@ configure_release_build() {
     log "Running dune_imperium_test sanity check"
     "./${BUILD_DIR}/games/dune_imperium_test"
   fi
+}
+
+verify_native_guided_backend() {
+  if [[ "${GUIDED_BACKEND}" != "cpp" ]]; then
+    return 0
+  fi
+
+  log "Verifying native guided backend support in ${BUILD_DIR}"
+  PYTHONPATH="${BUILD_DIR}/python:." \
+    python3 - <<'PY'
+import pyspiel
+
+if not hasattr(pyspiel, "dune_imperium_torchscript_enabled"):
+  raise SystemExit("pyspiel lacks dune_imperium_torchscript_enabled().")
+if not pyspiel.dune_imperium_torchscript_enabled():
+  raise SystemExit(
+      "guided_backend=cpp requires a pyspiel build with libtorch support."
+  )
+print("native_guided_backend=cpp")
+PY
 }
 
 run_selfplay_workers() {
@@ -161,6 +386,38 @@ run_selfplay_workers() {
   if (( worker_count < 1 )); then
     log "SELFPLAY_WORKERS must be at least 1, got ${worker_count}"
     return 1
+  fi
+
+  if (( worker_count == 1 )); then
+    worker_games="${SELFPLAY_NUM_GAMES}"
+    if (( worker_games == 0 )); then
+      return 0
+    fi
+
+    worker_tag="00"
+    worker_seed="${round_seed}"
+    worker_output_dir="${round_dir}/data/worker_${worker_tag}"
+    worker_log="${round_dir}/selfplay_worker_${worker_tag}.log"
+    worker_progress_path="${round_dir}/selfplay_worker_${worker_tag}.progress.json"
+
+    round_log \
+      "${main_log}" \
+      "Launching self-play worker ${worker_tag}: games=${worker_games} seed=${worker_seed} device=${SELFPLAY_DEVICE}"
+
+    set -o pipefail
+    PYTHONPATH="${BUILD_DIR}/python:." \
+      python3 open_spiel/python/examples/dune_imperium_ismcts_selfplay.py \
+        --output_dir="${worker_output_dir}" \
+        --num_games="${worker_games}" \
+        --game_id_offset=0 \
+        --games_per_shard="${GAMES_PER_SHARD}" \
+        --max_world_samples="${MAX_WORLD_SAMPLES}" \
+        --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
+        --progress_path="${worker_progress_path}" \
+        --guided_threads="${GUIDED_THREADS}" \
+        --seed="${worker_seed}" \
+        "${extra_args[@]}" 2>&1 | tee -a "${worker_log}" "${main_log}"
+    return 0
   fi
 
   base_games=$((SELFPLAY_NUM_GAMES / worker_count))
@@ -198,11 +455,13 @@ run_selfplay_workers() {
           --max_world_samples="${MAX_WORLD_SAMPLES}" \
           --progress_seconds="${SELFPLAY_PROGRESS_SECONDS}" \
           --progress_path="${worker_progress_path}" \
+          --guided_threads="${GUIDED_THREADS}" \
           --seed="${worker_seed}" \
           "${extra_args[@]}" >> "${worker_log}" 2>&1
     ) &
     worker_pids+=("$!")
     worker_progress_files+=("${worker_progress_path}")
+    register_background_pid "$!"
     next_game_offset=$((next_game_offset + worker_games))
   done
 
@@ -213,17 +472,20 @@ run_selfplay_workers() {
       "${SELFPLAY_NUM_GAMES}" \
       "${worker_progress_files[@]}" &
     monitor_pid="$!"
+    register_background_pid "${monitor_pid}"
   fi
 
   for pid in "${worker_pids[@]}"; do
     if ! wait "${pid}"; then
       status=1
     fi
+    unregister_background_pid "${pid}"
   done
 
   if [[ -n "${monitor_pid}" ]]; then
     kill "${monitor_pid}" 2>/dev/null || true
     wait "${monitor_pid}" 2>/dev/null || true
+    unregister_background_pid "${monitor_pid}"
     read -r completed target active <<< "$(
       summarize_selfplay_progress "${SELFPLAY_NUM_GAMES}" "${worker_progress_files[@]}"
     )"
@@ -241,33 +503,59 @@ run_selfplay_workers() {
 run_round() {
   local round_num="$1"
   local previous_checkpoint="${2:-}"
-  local tag round_dir data_dir checkpoint_path round_seed
+  local tag round_dir data_dir checkpoint_path torchscript_path round_seed guided_concurrent_games
+  local need_selfplay=1
   tag="$(round_tag "${round_num}")"
   round_dir="${WORK_ROOT}/round_${tag}"
   data_dir="${round_dir}/data"
   checkpoint_path="${round_dir}/policy.pt"
+  torchscript_path="${round_dir}/policy.ts.pt"
   round_seed=$((SEED_BASE + round_num - 1))
 
   if [[ -e "${round_dir}" ]]; then
-    log "Refusing to overwrite existing round directory: ${round_dir}"
-    exit 1
+    if [[ ! -d "${round_dir}" ]]; then
+      log "Refusing to reuse non-directory round path: ${round_dir}"
+      exit 1
+    fi
+    if [[ -f "${checkpoint_path}" ]]; then
+      log "Round ${tag}: checkpoint already exists at ${checkpoint_path}; skipping"
+      return 0
+    fi
+    if round_dataset_is_complete "${round_dir}" "${SELFPLAY_NUM_GAMES}"; then
+      log "Round ${tag}: found a complete self-play dataset; skipping directly to training"
+      need_selfplay=0
+    else
+      archive_partial_round_dir "${round_dir}"
+    fi
   fi
-  mkdir -p "${round_dir}"
+  if (( need_selfplay != 0 )); then
+    mkdir -p "${round_dir}"
+  fi
 
-  if [[ -n "${previous_checkpoint}" ]]; then
-    log "Round ${tag}: checkpoint-guided self-play from ${previous_checkpoint}"
-    run_selfplay_workers "${round_dir}" "${round_seed}" \
-      --evaluator_type=checkpoint \
-      --policy_checkpoint="${previous_checkpoint}" \
-      --device="${SELFPLAY_DEVICE}" \
-      --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
-      --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}"
-  else
-    log "Round ${tag}: bootstrap self-play with ${BOOTSTRAP_EVALUATOR_TYPE} ISMCTS"
-    run_selfplay_workers "${round_dir}" "${round_seed}" \
-      --evaluator_type="${BOOTSTRAP_EVALUATOR_TYPE}" \
-      --max_simulations="${BOOTSTRAP_MAX_SIMULATIONS}" \
-      --rollout_count="${ROLLOUT_COUNT}"
+  if (( need_selfplay != 0 )); then
+    if [[ -n "${previous_checkpoint}" ]]; then
+      guided_concurrent_games=1
+      if (( SELFPLAY_WORKERS == 1 )); then
+        guided_concurrent_games="${GUIDED_CONCURRENT_GAMES}"
+      fi
+      log "Round ${tag}: checkpoint-guided self-play from ${previous_checkpoint}"
+      run_selfplay_workers "${round_dir}" "${round_seed}" \
+        --evaluator_type=checkpoint \
+        --policy_checkpoint="${previous_checkpoint}" \
+        --guided_backend="${GUIDED_BACKEND}" \
+        --device="${SELFPLAY_DEVICE}" \
+        --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
+        --guided_batch_size="${GUIDED_BATCH_SIZE}" \
+        --guided_cache_shards="${GUIDED_CACHE_SHARDS}" \
+        --concurrent_games="${guided_concurrent_games}" \
+        --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}"
+    else
+      log "Round ${tag}: bootstrap self-play with ${BOOTSTRAP_EVALUATOR_TYPE} ISMCTS"
+      run_selfplay_workers "${round_dir}" "${round_seed}" \
+        --evaluator_type="${BOOTSTRAP_EVALUATOR_TYPE}" \
+        --max_simulations="${BOOTSTRAP_MAX_SIMULATIONS}" \
+        --rollout_count="${ROLLOUT_COUNT}"
+    fi
   fi
 
   log "Round ${tag}: training checkpoint ${checkpoint_path}"
@@ -275,8 +563,10 @@ run_round() {
     python3 open_spiel/python/examples/dune_imperium_policy_train.py \
       --dataset_dir="${data_dir}" \
       --output_path="${checkpoint_path}" \
+      --torchscript_output_path="${torchscript_path}" \
       --batch_size="${BATCH_SIZE}" \
       --epochs="${EPOCHS}" \
+      --hidden_sizes="${MODEL_HIDDEN_SIZES}" \
       --device="${TRAIN_DEVICE}" \
       --seed="${round_seed}" \
       2>&1 | tee "${round_dir}/train.log"
@@ -292,8 +582,16 @@ run_round() {
       python3 open_spiel/python/examples/dune_imperium_eval.py \
         --lineup="${lineup}" \
         --games_per_rotation="${EVAL_GAMES_PER_ROTATION}" \
-        --device="${TRAIN_DEVICE}" \
+        --device="${EVAL_DEVICE}" \
+        --guided_device="${EVAL_DEVICE}" \
+        --student_device="${EVAL_STUDENT_DEVICE}" \
+        --guided_backend="${GUIDED_BACKEND}" \
+        --guided_batch_size="${GUIDED_BATCH_SIZE}" \
+        --guided_threads="${GUIDED_THREADS}" \
+        --guided_cache_shards="${GUIDED_CACHE_SHARDS}" \
         --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}" \
+        --concurrent_games="${EVAL_CONCURRENT_GAMES}" \
+        --collect_diagnostics="$(cmake_bool_enabled "${EVAL_COLLECT_DIAGNOSTICS}" && printf true || printf false)" \
         2>&1 | tee "${round_dir}/eval.log"
   fi
 }
@@ -304,8 +602,16 @@ cd "${REPO_ROOT}"
 
 BUILD_DIR="${BUILD_DIR:-build-opt}"
 WORK_ROOT="${WORK_ROOT:-/tmp/dune_expert_iteration}"
-DEVICE="${DEVICE:-auto}"
-SELFPLAY_WORKERS="${SELFPLAY_WORKERS:-4}"
+OPEN_SPIEL_BUILD_WITH_LIBTORCH="${OPEN_SPIEL_BUILD_WITH_LIBTORCH:-ON}"
+LIBTORCH_CMAKE_PREFIX_PATH="${LIBTORCH_CMAKE_PREFIX_PATH:-}"
+if [[ -n "${DEVICE:-}" ]]; then
+  DEVICE="${DEVICE}"
+elif [[ "$(detect_torch_mps_available)" == "1" ]]; then
+  DEVICE="mps"
+else
+  DEVICE="auto"
+fi
+SELFPLAY_WORKERS="${SELFPLAY_WORKERS:-1}"
 if [[ -z "${SELFPLAY_DEVICE:-}" ]]; then
   if (( SELFPLAY_WORKERS > 1 )); then
     SELFPLAY_DEVICE="cpu"
@@ -314,6 +620,8 @@ if [[ -z "${SELFPLAY_DEVICE:-}" ]]; then
   fi
 fi
 TRAIN_DEVICE="${TRAIN_DEVICE:-${DEVICE}}"
+EVAL_DEVICE="${EVAL_DEVICE:-${DEVICE}}"
+EVAL_STUDENT_DEVICE="${EVAL_STUDENT_DEVICE:-cpu}"
 SELFPLAY_NUM_GAMES="${SELFPLAY_NUM_GAMES:-1000}"
 GAMES_PER_SHARD="${GAMES_PER_SHARD:-100}"
 if [[ -n "${MAX_SIMULATIONS:-}" ]]; then
@@ -325,24 +633,51 @@ else
 fi
 MAX_WORLD_SAMPLES="${MAX_WORLD_SAMPLES:-16}"
 BOOTSTRAP_EVALUATOR_TYPE="${BOOTSTRAP_EVALUATOR_TYPE:-heuristic}"
+GUIDED_BACKEND="${GUIDED_BACKEND:-cpp}"
 GUIDED_CHILD_SELECTION_POLICY="${GUIDED_CHILD_SELECTION_POLICY:-puct}"
+GUIDED_THREADS="${GUIDED_THREADS:-1}"
+GUIDED_BATCH_SIZE="${GUIDED_BATCH_SIZE:-4}"
+GUIDED_CACHE_SHARDS="${GUIDED_CACHE_SHARDS:-8}"
+GUIDED_CONCURRENT_GAMES="${GUIDED_CONCURRENT_GAMES:-10}"
 ROLLOUT_COUNT="${ROLLOUT_COUNT:-1}"
 BATCH_SIZE="${BATCH_SIZE:-1024}"
 EPOCHS="${EPOCHS:-50}"
+MODEL_HIDDEN_SIZES="${MODEL_HIDDEN_SIZES:-512,512,512}"
 SEED_BASE="${SEED_BASE:-20260328}"
-BUILD_JOBS="${BUILD_JOBS:-$(detect_build_jobs)}"
-BUILD_JOBS="${BUILD_JOBS:-4}"
+if [[ -n "${BUILD_JOBS:-}" ]]; then
+  BUILD_JOBS="${BUILD_JOBS}"
+else
+  BUILD_JOBS="$(detect_build_jobs)"
+  BUILD_JOBS="${BUILD_JOBS:-1}"
+fi
 RUN_TEST_BIN="${RUN_TEST_BIN:-1}"
 SELFPLAY_PROGRESS_SECONDS="${SELFPLAY_PROGRESS_SECONDS:-30}"
 CENTRAL_PROGRESS_SECONDS="${CENTRAL_PROGRESS_SECONDS:-${SELFPLAY_PROGRESS_SECONDS}}"
 EVAL_GAMES_PER_ROTATION="${EVAL_GAMES_PER_ROTATION:-0}"
+EVAL_CONCURRENT_GAMES="${EVAL_CONCURRENT_GAMES:-10}"
+EVAL_COLLECT_DIAGNOSTICS="${EVAL_COLLECT_DIAGNOSTICS:-0}"
 EVAL_ISMCTS_SIMULATIONS="${EVAL_ISMCTS_SIMULATIONS:-512}"
 EVAL_GUIDED_SIMULATIONS="${EVAL_GUIDED_SIMULATIONS:-${GUIDED_MAX_SIMULATIONS}}"
 MAX_NEW_ROUNDS="${MAX_NEW_ROUNDS:-0}"
+OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+OMP_THREAD_LIMIT="${OMP_THREAD_LIMIT:-1}"
+MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
+OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
+NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
+
+export OMP_NUM_THREADS
+export OMP_THREAD_LIMIT
+export MKL_NUM_THREADS
+export OPENBLAS_NUM_THREADS
+export VECLIB_MAXIMUM_THREADS
+export NUMEXPR_NUM_THREADS
+export OPEN_SPIEL_BUILD_WITH_LIBTORCH
 
 mkdir -p "${WORK_ROOT}"
 
 configure_release_build
+verify_native_guided_backend
 
 last_completed_round="$(find_last_completed_round)"
 next_round=$((last_completed_round + 1))

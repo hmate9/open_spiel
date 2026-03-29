@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "open_spiel/abseil-cpp/absl/container/inlined_vector.h"
 #include "open_spiel/spiel.h"
 
 namespace open_spiel {
@@ -94,6 +95,22 @@ enum class Faction {
   kFremen = 3,
 };
 
+struct DunePerfCounterSnapshot {
+  int64_t calls = 0;
+  double total_seconds = 0.0;
+  double average_microseconds = 0.0;
+};
+
+struct DunePerfStatsSnapshot {
+  DunePerfCounterSnapshot clone;
+  DunePerfCounterSnapshot resample_from_infostate;
+  DunePerfCounterSnapshot legal_actions;
+  DunePerfCounterSnapshot apply_action;
+  DunePerfCounterSnapshot information_state_hash;
+  DunePerfCounterSnapshot observation_hash;
+  DunePerfCounterSnapshot observation_tensor;
+};
+
 struct DunePlayerState {
   int leader = -1;
   int score = 0;
@@ -103,12 +120,12 @@ struct DunePlayerState {
   std::array<int, kNumFactions> influence{};
   std::array<bool, kNumFactions> influence_vp_awarded{};
   std::array<bool, kNumControlSpaces> controls{};
-  std::vector<int> deck;
-  std::vector<int> discard;
-  std::vector<int> hand;
-  std::vector<int> intrigue;
-  std::vector<int> played_agent_cards;
-  std::vector<int> revealed_cards;
+  absl::InlinedVector<int, 32> deck;
+  absl::InlinedVector<int, 32> discard;
+  absl::InlinedVector<int, 16> hand;
+  absl::InlinedVector<int, 12> intrigue;
+  absl::InlinedVector<int, 16> played_agent_cards;
+  absl::InlinedVector<int, 16> revealed_cards;
   std::array<int, 2> hidden_factions{{-1, -1}};
   int troops_supply = 9;
   int troops_garrison = 3;
@@ -194,13 +211,16 @@ class DuneImperiumState : public State {
   std::array<int, kNumFactions> alliance_owner_{};
   std::array<int, kNumControlSpaces> control_owner_{};
   std::array<int, 3> maker_bonus_spice_{};
+  uint32_t occupied_space_mask_ = 0;
+  std::array<uint32_t, kMaxPlayers> player_agent_space_mask_{};
+  std::array<uint32_t, kMaxPlayers> enemy_agent_space_mask_{};
   std::array<std::array<int, kMaxPlayers>, kNumBoardSpaces> space_agent_counts_{};
-  std::vector<int> imperium_deck_;
-  std::vector<int> intrigue_deck_;
-  std::vector<int> intrigue_discard_;
-  std::vector<int> conflict_deck_;
-  std::vector<std::array<int, 5>> queued_decisions_;
-  std::vector<DunePlayerState> players_;
+  absl::InlinedVector<int, 80> imperium_deck_;
+  absl::InlinedVector<int, 48> intrigue_deck_;
+  absl::InlinedVector<int, 48> intrigue_discard_;
+  absl::InlinedVector<int, 16> conflict_deck_;
+  absl::InlinedVector<std::array<int, 5>, 12> queued_decisions_;
+  absl::InlinedVector<DunePlayerState, kMaxPlayers> players_;
 
   void ApplySetupChance();
   void StartRound();
@@ -213,6 +233,11 @@ class DuneImperiumState : public State {
   void RecallAndAdvanceRound();
   void MoveToNextCombatPlayer();
   void InvalidateCachedViews() const;
+  void RebuildDerivedStateCaches();
+  void RecomputeLegalActionsCache() const;
+  void InvalidateSortedHiddenDeckCache(Player player) const;
+  const absl::InlinedVector<int, 32>& SortedHiddenDeckForPlayer(
+      Player player) const;
 
  private:
   std::mt19937 rng_;
@@ -228,6 +253,10 @@ class DuneImperiumState : public State {
   mutable std::array<bool, kMaxPlayers> information_state_hash_cache_valid_{};
   mutable std::array<std::array<uint64_t, 2>, kMaxPlayers>
       information_state_hash_cache_{};
+  mutable std::array<bool, kMaxPlayers> sorted_hidden_deck_cache_valid_{};
+  mutable std::array<absl::InlinedVector<int, 32>, kMaxPlayers>
+      sorted_hidden_deck_cache_{};
+  mutable std::vector<float> hand_hist_scratch_;
 };
 
 class DuneImperiumGame : public Game {
@@ -263,6 +292,10 @@ class DuneImperiumGame : public Game {
 };
 
 std::shared_ptr<algorithms::Evaluator> MakeDuneImperiumHeuristicEvaluator();
+DunePerfStatsSnapshot GetDuneImperiumPerfStats();
+void ResetDuneImperiumPerfStats();
+bool DuneImperiumPerfEnabled();
+void SetDuneImperiumPerfEnabled(bool enabled);
 
 }  // namespace dune_imperium
 }  // namespace open_spiel

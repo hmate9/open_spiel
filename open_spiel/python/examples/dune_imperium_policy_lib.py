@@ -43,6 +43,15 @@ DEFAULT_PLAYERS = 3
 DEFAULT_RETURN_MODE = "final_vp"
 DEFAULT_NUM_ACTIONS = 4096
 SUPPORTED_GUIDED_BACKENDS = ("auto", "cpp", "python")
+_DUNE_PERF_METRICS = (
+    "clone",
+    "resample_from_infostate",
+    "legal_actions",
+    "apply_action",
+    "information_state_hash",
+    "observation_hash",
+    "observation_tensor",
+)
 
 
 def build_game_string(
@@ -149,6 +158,13 @@ def observation_tensor(state: pyspiel.State, player: int) -> np.ndarray:
   return np.asarray(state.observation_tensor(player), dtype=np.float32)
 
 
+def guided_evaluator_cache_key(state: pyspiel.State):
+  """Returns the cheapest available cache key for guided evaluators."""
+  if hasattr(pyspiel, "dune_imperium_guided_evaluator_cache_key"):
+    return tuple(pyspiel.dune_imperium_guided_evaluator_cache_key(state))
+  return state.serialize()
+
+
 def average_tied_rank_desc(values: Sequence[float]) -> np.ndarray:
   """Returns average ranks where 1 is best and ties share averaged positions."""
   indexed = sorted(enumerate(values), key=lambda item: item[1], reverse=True)
@@ -186,6 +202,20 @@ def resolve_device(device_name: str) -> torch.device:
       return torch.device("mps")
     return torch.device("cpu")
   return torch.device(device_name)
+
+
+def parse_hidden_sizes(spec: str | Sequence[int]) -> tuple[int, ...]:
+  """Parses a comma-separated hidden-size spec into a validated tuple."""
+  if isinstance(spec, str):
+    tokens = [token.strip() for token in spec.split(",") if token.strip()]
+  else:
+    tokens = [str(size).strip() for size in spec]
+  if not tokens:
+    raise ValueError("Expected at least one hidden layer size.")
+  hidden_sizes = tuple(int(token) for token in tokens)
+  if any(size <= 0 for size in hidden_sizes):
+    raise ValueError(f"Hidden sizes must be positive, got {hidden_sizes}.")
+  return hidden_sizes
 
 
 def apply_legal_mask(logits: torch.Tensor,
@@ -469,7 +499,7 @@ class PolicyValueEvaluator(mcts.Evaluator):
   def _compute_outputs(
       self, state: pyspiel.State
   ) -> tuple[list[tuple[int, float]], np.ndarray]:
-    key = state.serialize()
+    key = guided_evaluator_cache_key(state)
     if key in self._cache:
       return self._cache[key]
 
@@ -657,7 +687,65 @@ def native_guided_evaluator_stats(evaluator) -> dict[str, object]:
   }
   if hasattr(evaluator, "batch_size_stats"):
     stats["batch_size"] = dict(evaluator.batch_size_stats())
+  if hasattr(evaluator, "timing_stats"):
+    stats["timing"] = dict(evaluator.timing_stats())
   return stats
+
+
+def reset_dune_perf_stats() -> None:
+  """Clears cumulative native Dune engine counters when available."""
+  if hasattr(pyspiel, "reset_dune_imperium_perf_stats"):
+    pyspiel.reset_dune_imperium_perf_stats()
+
+
+def set_dune_perf_enabled(enabled: bool) -> None:
+  """Toggles native Dune engine perf counters when available."""
+  if hasattr(pyspiel, "set_dune_imperium_perf_enabled"):
+    pyspiel.set_dune_imperium_perf_enabled(bool(enabled))
+
+
+def dune_perf_enabled() -> bool:
+  """Returns whether native Dune perf counters are currently enabled."""
+  if hasattr(pyspiel, "dune_imperium_perf_enabled"):
+    return bool(pyspiel.dune_imperium_perf_enabled())
+  return False
+
+
+def dune_perf_stats(wall_time_seconds: float | None = None) -> dict[str, object]:
+  """Returns structured native Dune engine timings for the current process."""
+  if not hasattr(pyspiel, "get_dune_imperium_perf_stats"):
+    return {}
+
+  raw_stats = dict(pyspiel.get_dune_imperium_perf_stats())
+  metrics = {}
+  hotspots = []
+  total_accounted_seconds = 0.0
+  for metric_name in _DUNE_PERF_METRICS:
+    metric = dict(raw_stats.get(metric_name, {}))
+    normalized = {
+        "calls": int(metric.get("calls", 0)),
+        "total_seconds": float(metric.get("total_seconds", 0.0)),
+        "average_microseconds": float(metric.get("average_microseconds", 0.0)),
+    }
+    if wall_time_seconds is not None and wall_time_seconds > 0.0:
+      normalized["wall_fraction"] = (
+          normalized["total_seconds"] / float(wall_time_seconds)
+      )
+    metrics[metric_name] = normalized
+    total_accounted_seconds += normalized["total_seconds"]
+    hotspots.append({"name": metric_name, **normalized})
+
+  hotspots.sort(key=lambda item: item["total_seconds"], reverse=True)
+  result = {
+      "metrics": metrics,
+      "hotspots": hotspots,
+      "total_accounted_seconds": total_accounted_seconds,
+  }
+  if wall_time_seconds is not None and wall_time_seconds > 0.0:
+    result["accounted_wall_fraction"] = (
+        total_accounted_seconds / float(wall_time_seconds)
+    )
+  return result
 
 
 def count_parameters(model: nn.Module) -> int:

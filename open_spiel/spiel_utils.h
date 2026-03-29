@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "open_spiel/abseil-cpp/absl/container/inlined_vector.h"
 #include "open_spiel/abseil-cpp/absl/random/uniform_real_distribution.h"
 #include "open_spiel/abseil-cpp/absl/strings/str_cat.h"
 #include "open_spiel/abseil-cpp/absl/time/clock.h"
@@ -74,6 +75,11 @@ std::ostream& operator<<(std::ostream& stream, absl::Span<T> v) {
 }
 template <typename T>
 std::ostream& operator<<(std::ostream& stream, const std::vector<T>& v) {
+  return stream << absl::MakeSpan(v);
+}
+template <typename T, std::size_t N>
+std::ostream& operator<<(std::ostream& stream,
+                         const absl::InlinedVector<T, N>& v) {
   return stream << absl::MakeSpan(v);
 }
 template <typename T, std::size_t N>

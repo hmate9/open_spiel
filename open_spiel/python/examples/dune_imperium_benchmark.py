@@ -85,6 +85,11 @@ flags.DEFINE_integer(
     1,
     "Cache shards for the native guided evaluator.",
 )
+flags.DEFINE_bool(
+    "profile_dune",
+    False,
+    "Enable native Dune hotspot counters for this run.",
+)
 flags.DEFINE_string(
     "guided_child_selection_policy",
     "puct",
@@ -191,6 +196,8 @@ def main(argv: list[str]) -> None:
   game = pyspiel.load_game(dune_lib.build_game_string())
   bots, guided_backend, guided_evaluator, torchscript_path = create_bots(game)
   rng = np.random.default_rng(FLAGS.seed)
+  dune_lib.set_dune_perf_enabled(FLAGS.profile_dune)
+  dune_lib.reset_dune_perf_stats()
 
   total_decisions = 0
   total_returns = np.zeros(game.num_players(), dtype=np.float64)
@@ -211,6 +218,7 @@ def main(argv: list[str]) -> None:
       "guided_backend_requested": FLAGS.guided_backend,
       "guided_backend_resolved": guided_backend,
       "policy_torchscript": torchscript_path,
+      "dune_perf_enabled": FLAGS.profile_dune,
       "wall_time_seconds": elapsed,
       "games_per_second": FLAGS.num_games / elapsed,
       "decisions": total_decisions,
@@ -218,6 +226,9 @@ def main(argv: list[str]) -> None:
       "simulations_per_second": (total_decisions * FLAGS.max_simulations) / elapsed,
       "average_decisions_per_game": total_decisions / max(FLAGS.num_games, 1),
       "average_returns": (total_returns / max(FLAGS.num_games, 1)).tolist(),
+      "dune_perf_stats": (
+          dune_lib.dune_perf_stats(elapsed) if FLAGS.profile_dune else {}
+      ),
       "guided_evaluator_stats": dune_lib.native_guided_evaluator_stats(
           guided_evaluator
       ),

@@ -237,14 +237,14 @@ ISMCTSNode* ISMCTSBot::LookupNode(const State& state) {
 
 ISMCTSNode* ISMCTSBot::LookupOrCreateNode(const State& state) {
   ISMCTSStateKey infostate_key = GetStateKey(state);
-  auto iter = nodes_.find(infostate_key);
-  if (iter != nodes_.end()) {
+  auto [iter, inserted] = nodes_.try_emplace(infostate_key, nullptr);
+  if (!inserted) {
     return iter->second;
   }
   node_pool_.emplace_back();
   ISMCTSNode* node = &node_pool_.back();
-  nodes_.emplace(infostate_key, node);
   node->total_visits = kUnexpandedVisitCount;
+  iter->second = node;
   return node;
 }
 
@@ -284,7 +284,9 @@ void ISMCTSBot::RepopulatePriorMap(const State& state, ISMCTSNode* node) const {
 
 void ISMCTSBot::ExpandIfNecessary(const State& state, ISMCTSNode* node,
                                   Action action) const {
-  if (node->child_info.find(action) == node->child_info.end()) {
+  auto [child_it, inserted] =
+      node->child_info.try_emplace(action, ChildInfo{0, 0.0, 0.0});
+  if (inserted) {
     if (NeedsPriorMap() && allow_inconsistent_action_sets_ &&
         node->prior_map.find(action) == node->prior_map.end()) {
       RepopulatePriorMap(state, node);
@@ -294,7 +296,7 @@ void ISMCTSBot::ExpandIfNecessary(const State& state, ISMCTSNode* node,
     if (prior_it != node->prior_map.end()) {
       prior = prior_it->second;
     }
-    node->child_info[action] = ChildInfo{0, 0.0, prior};
+    child_it->second.prior = prior;
   }
 }
 
@@ -436,12 +438,14 @@ std::vector<double> ISMCTSBot::RunSimulation(State* state) {
     // imperfect recall, a node could be expanded with zero visit counts, and
     // you might encounter the same (node, action) pair in the same simulation
     // and the denominator for the UCT formula would be 0.
+    auto child_it = node->child_info.find(chosen_action);
+    SPIEL_CHECK_TRUE(child_it != node->child_info.end());
     node->total_visits++;
-    node->child_info[chosen_action].visits++;
+    child_it->second.visits++;
 
     state->ApplyAction(chosen_action);
     std::vector<double> returns = RunSimulation(state);
-    node->child_info[chosen_action].return_sum += returns[cur_player];
+    child_it->second.return_sum += returns[cur_player];
     return returns;
   }
 }

@@ -1,10 +1,5 @@
 # To enable C++ Torch AlphaZero, you will need to set OPEN_SPIEL_BUILD_WITH_LIBTORCH.
-if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
-  if(NOT OPEN_SPIEL_BUILD_WITH_LIBNOP)
-    message(FATAL_ERROR
-      "alpha_zero_torch requires libnop (OPEN_SPIEL_BUILD_WITH_LIBNOP)")
-  endif()
-
+if (OPEN_SPIEL_BUILD_WITH_LIBTORCH AND OPEN_SPIEL_BUILD_WITH_LIBNOP)
   add_library (alpha_zero_torch OBJECT
     alpha_zero.h
     alpha_zero.cc
@@ -29,4 +24,7 @@ if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
   target_link_libraries (alpha_zero_torch ${TORCH_LIBRARIES})
   target_link_libraries (torch_model_test ${TORCH_LIBRARIES})
   target_link_libraries (torch_vpnet_test ${TORCH_LIBRARIES})
+elseif (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
+  message(WARNING
+    "Skipping alpha_zero_torch because libnop is disabled.")
 endif ()
