@@ -15,7 +15,7 @@ set -euo pipefail
 # Workflow:
 # 1. Configure and build the local repo in Release mode.
 # 2. Generate a bootstrap ISMCTS dataset if no prior checkpoint exists.
-# 3. Train a student checkpoint from the latest round's dataset.
+# 3. Train a student checkpoint from a replay buffer of completed rounds.
 # 4. Use that checkpoint to guide the next round's checkpoint-guided self-play.
 # 5. Repeat forever, or until MAX_NEW_ROUNDS is reached.
 #
@@ -51,6 +51,7 @@ set -euo pipefail
 #   EVAL_GAMES_PER_ROTATION=0
 #   EVAL_CONCURRENT_GAMES=10
 #   EVAL_COLLECT_DIAGNOSTICS=0
+#   REPLAY_ROUNDS=0
 #   MAX_NEW_ROUNDS=0
 
 log() {
@@ -190,6 +191,30 @@ find_last_completed_round() {
     fi
   done
   printf '%d\n' "${last}"
+}
+
+collect_training_dataset_dirs() {
+  local target_round="$1"
+  local first_round=1
+  local round_num round_dir data_dir
+
+  if (( REPLAY_ROUNDS > 0 && target_round >= REPLAY_ROUNDS )); then
+    first_round=$((target_round - REPLAY_ROUNDS + 1))
+  fi
+
+  for ((round_num = first_round; round_num <= target_round; ++round_num)); do
+    round_dir="${WORK_ROOT}/round_$(round_tag "${round_num}")"
+    data_dir="${round_dir}/data"
+    if (( round_num < target_round )); then
+      if [[ ! -f "${round_dir}/policy.pt" || ! -d "${data_dir}" ]]; then
+        continue
+      fi
+    elif [[ ! -d "${data_dir}" ]]; then
+      log "Round $(round_tag "${round_num}"): missing training data directory ${data_dir}"
+      return 1
+    fi
+    printf '%s\n' "${data_dir}"
+  done
 }
 
 round_dataset_is_complete() {
@@ -505,6 +530,9 @@ run_round() {
   local previous_checkpoint="${2:-}"
   local tag round_dir data_dir checkpoint_path torchscript_path round_seed guided_concurrent_games
   local need_selfplay=1
+  local replay_dirs_output replay_dir
+  local -a train_dataset_dirs=()
+  local -a train_dataset_args=()
   tag="$(round_tag "${round_num}")"
   round_dir="${WORK_ROOT}/round_${tag}"
   data_dir="${round_dir}/data"
@@ -558,10 +586,21 @@ run_round() {
     fi
   fi
 
-  log "Round ${tag}: training checkpoint ${checkpoint_path}"
+  replay_dirs_output="$(collect_training_dataset_dirs "${round_num}")"
+  while IFS= read -r replay_dir; do
+    [[ -n "${replay_dir}" ]] || continue
+    train_dataset_dirs+=("${replay_dir}")
+    train_dataset_args+=("--dataset_dirs=${replay_dir}")
+  done <<< "${replay_dirs_output}"
+  if ((${#train_dataset_dirs[@]} == 0)); then
+    log "Round ${tag}: no training datasets found for replay"
+    exit 1
+  fi
+
+  log "Round ${tag}: training checkpoint ${checkpoint_path} from ${#train_dataset_dirs[@]} round dataset(s)"
   PYTHONPATH="${BUILD_DIR}/python:." \
     python3 open_spiel/python/examples/dune_imperium_policy_train.py \
-      --dataset_dir="${data_dir}" \
+      "${train_dataset_args[@]}" \
       --output_path="${checkpoint_path}" \
       --torchscript_output_path="${torchscript_path}" \
       --batch_size="${BATCH_SIZE}" \
@@ -658,6 +697,7 @@ EVAL_CONCURRENT_GAMES="${EVAL_CONCURRENT_GAMES:-10}"
 EVAL_COLLECT_DIAGNOSTICS="${EVAL_COLLECT_DIAGNOSTICS:-0}"
 EVAL_ISMCTS_SIMULATIONS="${EVAL_ISMCTS_SIMULATIONS:-512}"
 EVAL_GUIDED_SIMULATIONS="${EVAL_GUIDED_SIMULATIONS:-${GUIDED_MAX_SIMULATIONS}}"
+REPLAY_ROUNDS="${REPLAY_ROUNDS:-0}"
 MAX_NEW_ROUNDS="${MAX_NEW_ROUNDS:-0}"
 OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 OMP_THREAD_LIMIT="${OMP_THREAD_LIMIT:-1}"

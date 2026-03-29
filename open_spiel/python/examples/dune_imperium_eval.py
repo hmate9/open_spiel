@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from concurrent import futures
 import json
 from pathlib import Path
@@ -157,6 +158,30 @@ def bot_label(spec: str) -> str:
   if spec.startswith("ismcts:"):
     return f"ismcts_{spec.split(':', 1)[1]}"
   return spec
+
+
+def build_bot_labels(specs: list[str]) -> dict[str, str]:
+  """Returns stable summary labels for each unique bot spec in the lineup.
+
+  Most bots can use the short human-readable label from `bot_label`. When
+  different specs collapse to the same short label, such as two distinct
+  checkpoints both named `policy.pt`, the evaluator must keep them separate in
+  `per_bot`. In those cases we fall back to the full spec string so the summary
+  remains unambiguous and directly mappable back to `--lineup`.
+  """
+  short_label_to_specs = defaultdict(set)
+  for spec in specs:
+    short_label_to_specs[bot_label(spec)].add(spec)
+
+  labels = {}
+  for spec in specs:
+    short_label = bot_label(spec)
+    labels[spec] = (
+        short_label
+        if len(short_label_to_specs[short_label]) == 1
+        else spec
+    )
+  return labels
 
 
 def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
@@ -475,6 +500,7 @@ def main(argv: list[str]) -> None:
   game = pyspiel.load_game(dune_lib.build_game_string())
   guided_device_name = resolve_guided_device_name()
   student_device_name = resolve_student_device_name()
+  bot_labels = build_bot_labels(lineup)
   bot_factories = {
       spec: build_bot_factory(
           spec,
@@ -501,7 +527,7 @@ def main(argv: list[str]) -> None:
     total_decisions += decision_count
     round_counts.append(round_count)
     for seat, spec in enumerate(rotated):
-      label = bot_label(spec)
+      label = bot_labels[spec]
       stats = per_bot_stats.setdefault(label, new_bot_stats())
       stats["games"] += 1
       stats["return_sum"] += float(returns[seat])

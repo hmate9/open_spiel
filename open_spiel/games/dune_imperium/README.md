@@ -183,7 +183,11 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_p
 The self-play writer now stores sparse legal-action targets instead of dense
 `4096`-wide policy and mask tensors in every example. The training entrypoint
 consumes that sparse format directly, which reduces shard size and speeds later
-rounds without changing the policy loss.
+rounds without changing the policy loss. Validation splitting is done at whole
+game scope rather than per decision record so positions from one self-play game
+do not leak across train and validation. To replay several rounds at once,
+repeat `--dataset_dirs=/path/to/round_data`; if you omit `--dataset_dirs`, the
+trainer falls back to the single `--dataset_dir` root.
 
 Use a trained checkpoint to guide ISMCTS search for the next expert-data
 round:
@@ -304,6 +308,10 @@ process with native libtorch guidance, `guided_batch_size=8`,
 `guided_cache_shards=16`, and `guided_concurrent_games=12`, and
 `model_hidden_sizes=512,512,512`, while still pinning BLAS / OpenMP style
 thread counts to `1` for the Python stages.
+Each training round replays every completed round dataset by default so the
+student sees both fresh expert targets and older positions instead of
+forgetting earlier policy regions; set `REPLAY_ROUNDS` to keep only the most
+recent `N` rounds if you need to cap training time or RAM.
 In the default single-worker mode, self-play runs in the foreground so `Ctrl+C`
 or an SSH hangup stops the active work instead of leaving background worker
 processes behind. If the next round directory already exists, the runner checks
@@ -328,6 +336,7 @@ GUIDED_CACHE_SHARDS=16 GUIDED_CONCURRENT_GAMES=12 MODEL_HIDDEN_SIZES=512,512,512
 EVAL_DEVICE=mps EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
 BOOTSTRAP_MAX_SIMULATIONS=512 \
 GUIDED_MAX_SIMULATIONS=64 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 \
+REPLAY_ROUNDS=0 \
 EVAL_GAMES_PER_ROTATION=50 \
 ./open_spiel/games/dune_imperium/run_expert_iteration.sh
 ```
@@ -386,13 +395,16 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
 ```bash
 ROUND2_CKPT=/tmp/dune_round_002_policy.pt
 PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
-  --dataset_dir="$ROUND2_DATA" \
+  --dataset_dirs="$ROUND1_DATA" \
+  --dataset_dirs="$ROUND2_DATA" \
   --output_path="$ROUND2_CKPT" \
   --batch_size=1024 \
   --epochs=50
 ```
 
-5. Repeat step 3 onward with the newest checkpoint.
+5. Repeat step 3 onward with the newest checkpoint, and keep appending each
+new round's data directory to `--dataset_dirs` so training always replays the
+available rounds.
 
 Use a fresh `--output_dir` each round. The shard writer starts at
 `shard_00000.npz`, so reusing a directory will overwrite older shards.

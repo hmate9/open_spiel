@@ -37,6 +37,13 @@ flags.DEFINE_string(
     "/tmp/dune_imperium_ismcts",
     "Directory containing `.npz` self-play shards.",
 )
+flags.DEFINE_multi_string(
+    "dataset_dirs",
+    [],
+    "Optional repeatable dataset roots. When set, shards are loaded from all "
+    "of them in order. This is useful for replaying multiple self-play rounds "
+    "without folding archived or unrelated directories into the training set.",
+)
 flags.DEFINE_string(
     "output_path",
     "/tmp/dune_imperium_policy.pt",
@@ -60,7 +67,10 @@ flags.DEFINE_float("learning_rate", 3e-4, "AdamW learning rate.")
 flags.DEFINE_float("weight_decay", 1e-4, "AdamW weight decay.")
 flags.DEFINE_float("value_weight", 0.25, "Multiplier for the value loss.")
 flags.DEFINE_float(
-    "train_fraction", 0.9, "Fraction of examples assigned to training."
+    "train_fraction",
+    0.9,
+    "Approximate fraction of examples assigned to training after grouped "
+    "whole-game splitting.",
 )
 flags.DEFINE_integer(
     "patience", 5, "Number of bad validation epochs before early stopping."
@@ -68,16 +78,44 @@ flags.DEFINE_integer(
 flags.DEFINE_integer(
     "max_samples",
     0,
-    "Optional cap on the number of records loaded from disk. Use 0 for all.",
+    "Optional approximate cap on the number of records loaded from disk. Use 0 "
+    "for all. Sampling preserves whole games.",
 )
 
 
-def load_shards(dataset_dir: Path) -> dict[str, np.ndarray]:
-  shard_paths = sorted(
-      path for path in dataset_dir.rglob("shard_*.npz") if path.is_file()
-  )
-  if not shard_paths:
-    raise ValueError(f"No dataset shards found under {dataset_dir}.")
+def resolve_dataset_dirs() -> list[Path]:
+  dataset_dirs = [Path(path) for path in FLAGS.dataset_dirs if path.strip()]
+  if dataset_dirs:
+    return dataset_dirs
+  return [Path(FLAGS.dataset_dir)]
+
+
+def _split_namespace(dataset_dir: Path, shard_path: Path) -> str:
+  """Returns the round-level namespace used for grouped train/val splits."""
+  current = shard_path.parent
+  namespace_root = dataset_dir
+  while True:
+    if current.name == "data":
+      namespace_root = current
+      break
+    if current == dataset_dir:
+      break
+    parent = current.parent
+    if parent == current:
+      break
+    current = parent
+  try:
+    relative = namespace_root.relative_to(dataset_dir)
+  except ValueError:
+    return namespace_root.as_posix()
+  if relative == Path("."):
+    return "."
+  return relative.as_posix()
+
+
+def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
+  if not dataset_dirs:
+    raise ValueError("Expected at least one dataset directory.")
 
   observation = []
   legal_mask = []
@@ -89,55 +127,76 @@ def load_shards(dataset_dir: Path) -> dict[str, np.ndarray]:
   player = []
   ply = []
   game_id = []
+  split_group = []
   seat = []
   action_taken = []
   returns = []
   num_actions = None
   observation_size = None
   policy_format = None
+  namespace_ids: dict[tuple[int, str], int] = {}
 
-  for shard_path in shard_paths:
-    with np.load(shard_path) as shard:
-      observation.append(shard["observation"].astype(np.float32, copy=False))
-      shard_policy_format = (
-          "sparse" if "policy_actions" in shard.files else "dense"
-      )
-      if policy_format is None:
-        policy_format = shard_policy_format
-      elif shard_policy_format != policy_format:
-        raise ValueError(
-            f"Mixed shard policy formats in {dataset_dir}: expected "
-            f"{policy_format}, got {shard_policy_format} in {shard_path}."
+  for dataset_index, dataset_dir in enumerate(dataset_dirs):
+    shard_paths = sorted(
+        path for path in dataset_dir.rglob("shard_*.npz") if path.is_file()
+    )
+    if not shard_paths:
+      raise ValueError(f"No dataset shards found under {dataset_dir}.")
+    for shard_path in shard_paths:
+      namespace = _split_namespace(dataset_dir, shard_path)
+      namespace_key = (dataset_index, namespace)
+      namespace_id = namespace_ids.setdefault(namespace_key, len(namespace_ids))
+      with np.load(shard_path) as shard:
+        observation.append(shard["observation"].astype(np.float32, copy=False))
+        shard_policy_format = (
+            "sparse" if "policy_actions" in shard.files else "dense"
         )
-      if shard_policy_format == "sparse":
-        policy_actions.append(
-            shard["policy_actions"].astype(np.int16, copy=False)
+        if policy_format is None:
+          policy_format = shard_policy_format
+        elif shard_policy_format != policy_format:
+          raise ValueError(
+              f"Mixed shard policy formats in {dataset_dir}: expected "
+              f"{policy_format}, got {shard_policy_format} in {shard_path}."
+          )
+        if shard_policy_format == "sparse":
+          policy_actions.append(
+              shard["policy_actions"].astype(np.int16, copy=False)
+          )
+          policy_probs.append(
+              shard["policy_probs"].astype(np.float32, copy=False)
+          )
+          policy_lengths.append(
+              shard["policy_lengths"].astype(np.int16, copy=False)
+          )
+        else:
+          legal_mask.append(shard["legal_mask"].astype(np.bool_, copy=False))
+          target_policy.append(
+              shard["target_policy"].astype(np.float32, copy=False)
+          )
+        target_value.append(shard["target_value"].astype(np.float32, copy=False))
+        player.append(shard["player"].astype(np.int16, copy=False))
+        ply.append(shard["ply"].astype(np.int16, copy=False))
+        shard_game_ids = shard["game_id"].astype(np.int32, copy=False)
+        game_id.append(shard_game_ids)
+        # The namespace keeps rounds distinct when replay loads several datasets
+        # whose per-round game_id ranges all start from zero.
+        split_group.append(
+            (np.int64(namespace_id) << 32)
+            | (shard_game_ids.astype(np.int64, copy=False) & np.int64(0xFFFFFFFF))
         )
-        policy_probs.append(
-            shard["policy_probs"].astype(np.float32, copy=False)
-        )
-        policy_lengths.append(
-            shard["policy_lengths"].astype(np.int16, copy=False)
-        )
-      else:
-        legal_mask.append(shard["legal_mask"].astype(np.bool_, copy=False))
-        target_policy.append(
-            shard["target_policy"].astype(np.float32, copy=False)
-        )
-      target_value.append(shard["target_value"].astype(np.float32, copy=False))
-      player.append(shard["player"].astype(np.int16, copy=False))
-      ply.append(shard["ply"].astype(np.int16, copy=False))
-      game_id.append(shard["game_id"].astype(np.int32, copy=False))
-      seat.append(shard["seat"].astype(np.int8, copy=False))
-      action_taken.append(shard["action_taken"].astype(np.int16, copy=False))
-      returns.append(shard["returns"].astype(np.float32, copy=False))
-      shard_num_actions = int(shard["num_actions"][0])
-      shard_observation_size = int(shard["observation_size"][0])
-      if num_actions is None:
-        num_actions = shard_num_actions
-        observation_size = shard_observation_size
-      if shard_num_actions != num_actions or shard_observation_size != observation_size:
-        raise ValueError(f"Incompatible shard metadata in {shard_path}.")
+        seat.append(shard["seat"].astype(np.int8, copy=False))
+        action_taken.append(shard["action_taken"].astype(np.int16, copy=False))
+        returns.append(shard["returns"].astype(np.float32, copy=False))
+        shard_num_actions = int(shard["num_actions"][0])
+        shard_observation_size = int(shard["observation_size"][0])
+        if num_actions is None:
+          num_actions = shard_num_actions
+          observation_size = shard_observation_size
+        if (
+            shard_num_actions != num_actions
+            or shard_observation_size != observation_size
+        ):
+          raise ValueError(f"Incompatible shard metadata in {shard_path}.")
 
   result = {
       "observation": np.concatenate(observation, axis=0),
@@ -145,6 +204,7 @@ def load_shards(dataset_dir: Path) -> dict[str, np.ndarray]:
       "player": np.concatenate(player, axis=0),
       "ply": np.concatenate(ply, axis=0),
       "game_id": np.concatenate(game_id, axis=0),
+      "split_group": np.concatenate(split_group, axis=0),
       "seat": np.concatenate(seat, axis=0),
       "action_taken": np.concatenate(action_taken, axis=0),
       "returns": np.concatenate(returns, axis=0),
@@ -177,28 +237,106 @@ def load_shards(dataset_dir: Path) -> dict[str, np.ndarray]:
   return result
 
 
+def _select_examples_by_group_limit(
+    split_groups: np.ndarray,
+    max_samples: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+  """Samples whole games until the approximate record cap is reached."""
+  unique_groups, inverse, counts = np.unique(
+      split_groups, return_inverse=True, return_counts=True
+  )
+  selected_group_positions = []
+  selected_examples = 0
+  for group_position in rng.permutation(unique_groups.shape[0]):
+    if selected_group_positions and selected_examples >= max_samples:
+      break
+    selected_group_positions.append(int(group_position))
+    selected_examples += int(counts[group_position])
+  selected_mask = np.isin(
+      inverse, np.asarray(selected_group_positions, dtype=np.int64)
+  )
+  return np.flatnonzero(selected_mask)
+
+
+def _group_train_val_split_indices(
+    split_groups: np.ndarray,
+    train_fraction: float,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, int, int, int]:
+  """Splits a dataset by whole self-play games instead of decision records."""
+  total_examples = split_groups.shape[0]
+  unique_groups, inverse, counts = np.unique(
+      split_groups, return_inverse=True, return_counts=True
+  )
+  total_groups = int(unique_groups.shape[0])
+  if total_groups <= 1:
+    logging.warning(
+        "Only %d unique game(s) found; validation will reuse training data.",
+        total_groups,
+    )
+    train_indices = np.arange(total_examples, dtype=np.int64)
+    return train_indices, train_indices[:1], total_groups, total_groups, total_groups
+
+  target_train_examples = max(1, int(total_examples * train_fraction))
+  group_order = rng.permutation(total_groups)
+  train_group_positions = []
+  train_examples = 0
+  for order_index, group_position in enumerate(group_order):
+    groups_remaining = total_groups - order_index
+    if train_group_positions and train_examples >= target_train_examples:
+      break
+    # Always leave at least one full game for validation.
+    if groups_remaining == 1 and train_group_positions:
+      break
+    train_group_positions.append(int(group_position))
+    train_examples += int(counts[group_position])
+  if not train_group_positions:
+    train_group_positions.append(int(group_order[0]))
+
+  train_group_mask = np.zeros(total_groups, dtype=np.bool_)
+  train_group_mask[np.asarray(train_group_positions, dtype=np.int64)] = True
+  if train_group_mask.all():
+    train_group_mask[int(group_order[-1])] = False
+  val_group_mask = ~train_group_mask
+
+  train_indices = np.flatnonzero(train_group_mask[inverse])
+  val_indices = np.flatnonzero(val_group_mask[inverse])
+  if val_indices.size == 0:
+    val_indices = train_indices[:1]
+  return (
+      train_indices,
+      val_indices,
+      total_groups,
+      int(train_group_mask.sum()),
+      int(val_group_mask.sum()),
+  )
+
+
 def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
   del device  # Data is moved to the device per batch to keep host RAM simple.
   rng = np.random.default_rng(FLAGS.seed)
   policy_format = str(dataset.get("policy_format", "dense"))
   total_examples = dataset["observation"].shape[0]
+  split_groups = dataset["split_group"]
   if FLAGS.max_samples > 0 and total_examples > FLAGS.max_samples:
-    selected = rng.choice(total_examples, size=FLAGS.max_samples, replace=False)
-    selected.sort()
+    selected = _select_examples_by_group_limit(
+        split_groups, FLAGS.max_samples, rng
+    )
     for key, value in list(dataset.items()):
       if key in {"num_actions", "observation_size", "policy_format"}:
         continue
       dataset[key] = value[selected]
-    total_examples = FLAGS.max_samples
+    total_examples = dataset["observation"].shape[0]
+    split_groups = dataset["split_group"]
 
-  permutation = rng.permutation(total_examples)
-  train_count = max(1, int(total_examples * FLAGS.train_fraction))
-  if train_count >= total_examples and total_examples > 1:
-    train_count = total_examples - 1
-  train_indices = permutation[:train_count]
-  val_indices = permutation[train_count:]
-  if val_indices.size == 0:
-    val_indices = train_indices[:1]
+  (
+      train_indices,
+      val_indices,
+      total_groups,
+      train_group_count,
+      val_group_count,
+  ) = _group_train_val_split_indices(split_groups, FLAGS.train_fraction, rng)
 
   train_values = dataset["target_value"][train_indices]
   value_mean = float(train_values.mean())
@@ -238,13 +376,21 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
       shuffle=False,
       drop_last=False,
   )
+  split_stats = {
+      "examples": total_examples,
+      "games": total_groups,
+      "train_examples": int(train_indices.size),
+      "val_examples": int(val_indices.size),
+      "train_games": train_group_count,
+      "val_games": val_group_count,
+      "policy_format": policy_format,
+  }
   return (
       train_loader,
       val_loader,
       value_mean,
       value_std,
-      total_examples,
-      policy_format,
+      split_stats,
   )
 
 
@@ -340,11 +486,11 @@ def evaluate_epoch(
 def main(argv: list[str]) -> None:
   del argv
   device = dune_lib.resolve_device(FLAGS.device)
-  dataset_dir = Path(FLAGS.dataset_dir)
+  dataset_dirs = resolve_dataset_dirs()
   output_path = Path(FLAGS.output_path)
   output_path.parent.mkdir(parents=True, exist_ok=True)
 
-  dataset = load_shards(dataset_dir)
+  dataset = load_shards(dataset_dirs)
   observation_size = int(dataset["observation_size"][0])
   num_actions = int(dataset["num_actions"][0])
   hidden_sizes = dune_lib.parse_hidden_sizes(FLAGS.hidden_sizes)
@@ -353,9 +499,9 @@ def main(argv: list[str]) -> None:
       val_loader,
       value_mean,
       value_std,
-      total_examples,
-      policy_format,
+      split_stats,
   ) = build_dataloaders(dataset, device)
+  policy_format = str(split_stats["policy_format"])
 
   torch.manual_seed(FLAGS.seed)
   model = dune_lib.DunePolicyNet(
@@ -376,8 +522,16 @@ def main(argv: list[str]) -> None:
   start_time = time.perf_counter()
 
   logging.info(
-      "Loaded %d examples with observation_size=%d num_actions=%d parameters=%d",
-      total_examples,
+      "Loaded %d examples from %d dataset root(s) spanning %d games; "
+      "train_examples=%d val_examples=%d train_games=%d val_games=%d "
+      "observation_size=%d num_actions=%d parameters=%d",
+      int(split_stats["examples"]),
+      len(dataset_dirs),
+      int(split_stats["games"]),
+      int(split_stats["train_examples"]),
+      int(split_stats["val_examples"]),
+      int(split_stats["train_games"]),
+      int(split_stats["val_games"]),
       observation_size,
       num_actions,
       dune_lib.count_parameters(model),
@@ -481,16 +635,24 @@ def main(argv: list[str]) -> None:
         break
 
   elapsed = time.perf_counter() - start_time
+  dataset_dir_summary = str(dataset_dirs[0]) if len(dataset_dirs) == 1 else ""
   summary = {
-      "dataset_dir": str(dataset_dir),
+      "dataset_dir": dataset_dir_summary,
+      "dataset_dirs": [str(path) for path in dataset_dirs],
+      "dataset_root_count": len(dataset_dirs),
       "output_path": str(output_path),
       "torchscript_output_path": "",
-      "examples": int(total_examples),
+      "examples": int(split_stats["examples"]),
+      "games": int(split_stats["games"]),
       "hidden_sizes": list(hidden_sizes),
       "parameter_count": dune_lib.count_parameters(model),
       "policy_format": policy_format,
       "best_epoch": best_epoch,
       "best_val_loss": best_val_loss,
+      "train_examples": int(split_stats["train_examples"]),
+      "train_games": int(split_stats["train_games"]),
+      "val_examples": int(split_stats["val_examples"]),
+      "val_games": int(split_stats["val_games"]),
       "value_mean": value_mean,
       "value_std": value_std,
       "wall_time_seconds": elapsed,
