@@ -25,6 +25,7 @@
 #include "open_spiel/algorithms/mcts.h"
 #include "open_spiel/bots/gin_rummy/simple_gin_rummy_bot.h"
 #include "open_spiel/bots/uci/uci_bot.h"
+#include "open_spiel/games/dune_imperium/batched_guided_ismcts.h"
 #include "open_spiel/games/dune_imperium/dune_imperium.h"
 #include "open_spiel/games/dune_imperium/torchscript_evaluator.h"
 #include "open_spiel/game_parameters.h"
@@ -117,16 +118,16 @@ void init_pyspiel_bots(py::module& m) {
       .def(py::init([](std::shared_ptr<const Game> game,
                        const std::string& torchscript_path,
                        const std::string& device, int batch_size, int threads,
-                       int cache_size, int cache_shards) {
+                       int cache_size, int cache_shards, int batch_wait_us) {
              return std::make_shared<
                  open_spiel::dune_imperium::DuneImperiumTorchScriptEvaluator>(
                  *game, torchscript_path, device, batch_size, threads,
-                 cache_size, cache_shards);
+                 cache_size, cache_shards, batch_wait_us);
            }),
            py::arg("game"), py::arg("torchscript_path"),
            py::arg("device") = "cpu", py::arg("batch_size") = 1,
            py::arg("threads") = 0, py::arg("cache_size") = 4096,
-           py::arg("cache_shards") = 1)
+           py::arg("cache_shards") = 1, py::arg("batch_wait_us") = 0)
       .def("clear_cache",
            &open_spiel::dune_imperium::DuneImperiumTorchScriptEvaluator::
                ClearCache)
@@ -171,7 +172,29 @@ void init_pyspiel_bots(py::module& m) {
                out[py::str(name)] = item;
              }
              return out;
-           });
+           })
+      .def(
+          "infer_batch",
+          [](open_spiel::dune_imperium::DuneImperiumTorchScriptEvaluator&
+                 evaluator,
+             py::iterable states) {
+            std::vector<const State*> roots;
+            roots.reserve(py::len(states));
+            for (py::handle item : states) {
+              roots.push_back(&item.cast<const State&>());
+            }
+            std::vector<open_spiel::dune_imperium::DuneImperiumTorchScriptOutputs>
+                outputs;
+            {
+              py::gil_scoped_release release;
+              outputs = evaluator.EvaluatePriorBatch(roots);
+            }
+            py::list result;
+            for (const auto& output : outputs) {
+              result.append(py::make_tuple(output.policy, output.values));
+            }
+            return result;
+          });
   py::class_<algorithms::RandomRolloutEvaluator, algorithms::Evaluator,
              std::shared_ptr<algorithms::RandomRolloutEvaluator>>(
       m, "RandomRolloutEvaluator")
@@ -239,15 +262,15 @@ void init_pyspiel_bots(py::module& m) {
   m.def("make_dune_imperium_torchscript_evaluator",
         [](std::shared_ptr<const Game> game, const std::string& torchscript_path,
            const std::string& device, int batch_size, int threads,
-           int cache_size, int cache_shards) {
+           int cache_size, int cache_shards, int batch_wait_us) {
           return open_spiel::dune_imperium::MakeDuneImperiumTorchScriptEvaluator(
               *game, torchscript_path, device, batch_size, threads,
-              cache_size, cache_shards);
+              cache_size, cache_shards, batch_wait_us);
         },
         py::arg("game"), py::arg("torchscript_path"),
         py::arg("device") = "cpu", py::arg("batch_size") = 1,
         py::arg("threads") = 0, py::arg("cache_size") = 4096,
-        py::arg("cache_shards") = 1,
+        py::arg("cache_shards") = 1, py::arg("batch_wait_us") = 0,
         "Creates a shared TorchScript-guided evaluator for Dune: Imperium.");
 
   py::enum_<algorithms::ChildSelectionPolicy>(m, "ChildSelectionPolicy")
@@ -342,6 +365,44 @@ void init_pyspiel_bots(py::module& m) {
         py::arg("child_selection_policy") =
             algorithms::ChildSelectionPolicy::PUCT,
         "Creates a native guided ISMCTS bot for Dune: Imperium.");
+  m.def(
+      "dune_imperium_batched_guided_step_with_policy_value",
+      [](py::iterable states,
+         std::shared_ptr<
+             open_spiel::dune_imperium::DuneImperiumTorchScriptEvaluator>
+             evaluator,
+         const std::vector<int>& seeds, double uct_c, int max_simulations,
+         int max_world_samples,
+         algorithms::ISMCTSFinalPolicyType final_policy_type,
+         algorithms::ChildSelectionPolicy child_selection_policy) {
+        std::vector<const State*> root_states;
+        root_states.reserve(py::len(states));
+        for (py::handle item : states) {
+          root_states.push_back(&item.cast<const State&>());
+        }
+        std::vector<open_spiel::dune_imperium::BatchedGuidedStepResult> results;
+        {
+          py::gil_scoped_release release;
+          results = open_spiel::dune_imperium::BatchedGuidedStepWithPolicyValue(
+              root_states, evaluator.get(), seeds, uct_c, max_simulations,
+              max_world_samples, final_policy_type, child_selection_policy);
+        }
+        py::list output;
+        for (const auto& result : results) {
+          output.append(py::make_tuple(result.policy, result.action,
+                                       result.root_value,
+                                       result.root_value_count));
+        }
+        return output;
+      },
+      py::arg("states"), py::arg("evaluator"), py::arg("seeds"),
+      py::arg("uct_c"), py::arg("max_simulations"),
+      py::arg("max_world_samples") = algorithms::kUnlimitedNumWorldSamples,
+      py::arg("final_policy_type") =
+          algorithms::ISMCTSFinalPolicyType::kNormalizedVisitCount,
+      py::arg("child_selection_policy") =
+          algorithms::ChildSelectionPolicy::PUCT,
+      "Runs several guided ISMCTS root searches in one native batched pass.");
 
   m.def("evaluate_bots",
         py::overload_cast<State*, const std::vector<Bot*>&, int>(

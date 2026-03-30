@@ -56,6 +56,11 @@ flags.DEFINE_integer(
     "games_per_shard", 100, "Maximum number of games stored per dataset shard."
 )
 flags.DEFINE_integer("seed", 20260328, "Top-level random seed.")
+flags.DEFINE_string(
+    "return_mode",
+    dune_lib.EXPERT_RETURN_MODE,
+    "Dune terminal-return objective: final_vp, win_loss, or win_fast_vp.",
+)
 flags.DEFINE_float("uct_c", 5.0, "UCT exploration constant.")
 flags.DEFINE_integer(
     "max_simulations", 512, "Number of ISMCTS simulations per decision."
@@ -96,8 +101,10 @@ flags.DEFINE_string(
 )
 flags.DEFINE_integer(
     "evaluator_cache_size",
-    4096,
-    "Maximum number of serialized states cached by the guided evaluator.",
+    0,
+    "Maximum number of serialized states cached by the native guided "
+    "evaluator. Batched guided search is typically faster with this cache "
+    "disabled on MPS.",
 )
 flags.DEFINE_integer(
     "guided_batch_size",
@@ -115,11 +122,24 @@ flags.DEFINE_integer(
     "Cache shards for the native guided evaluator.",
 )
 flags.DEFINE_integer(
+    "guided_batch_wait_us",
+    0,
+    "Maximum microseconds the native guided evaluator waits for an inference "
+    "batch to fill before running the current batch.",
+)
+flags.DEFINE_integer(
     "concurrent_games",
     1,
     "Number of in-flight self-play games to run in one process. Values above 1 "
     "are intended for checkpoint-guided C++ search so multiple searches can "
     "share one native evaluator and form real inference batches.",
+)
+flags.DEFINE_enum(
+    "guided_search_mode",
+    "batched",
+    ["legacy", "batched"],
+    "Native guided search scheduler: legacy keeps one native bot per game, "
+    "batched runs several guided root searches in one native batched pass.",
 )
 flags.DEFINE_string(
     "guided_child_selection_policy",
@@ -189,6 +209,27 @@ def resolve_value_target_source(
         "backend for the selected self-play configuration."
     )
   return requested
+
+
+def resolve_guided_search_mode(
+    *,
+    evaluator_type: str,
+    guided_backend: str,
+    concurrent_games: int,
+) -> str:
+  requested = FLAGS.guided_search_mode.strip().lower()
+  if requested not in ("legacy", "batched"):
+    raise ValueError(
+        f"Unsupported guided_search_mode={FLAGS.guided_search_mode!r}."
+    )
+  if (
+      requested == "batched"
+      and evaluator_type.strip().lower() == "checkpoint"
+      and guided_backend == "cpp"
+      and concurrent_games > 1
+  ):
+    return "batched"
+  return "legacy"
 
 
 class DatasetWriter:
@@ -326,6 +367,17 @@ class DecisionRecord:
   seat: int
   action_taken: int
   target_value: float | None = None
+
+
+@dataclass(slots=True)
+class ActiveSelfPlayGame:
+  """Mutable state for one in-flight self-play game."""
+
+  state: pyspiel.State
+  rng: np.random.Generator
+  game_id: int
+  decision_records: list[DecisionRecord]
+  decisions: int = 0
 
 
 def append_game_records(
@@ -501,6 +553,9 @@ def create_ismcts_bots(
             threads=FLAGS.guided_threads,
             cache_size=FLAGS.evaluator_cache_size,
             cache_shards=FLAGS.guided_cache_shards,
+            batch_wait_us=dune_lib.resolve_guided_batch_wait_us(
+                device, FLAGS.guided_batch_wait_us
+            ),
         )
       for player_id in range(dune_lib.DEFAULT_PLAYERS):
         bots.append(
@@ -691,6 +746,139 @@ def play_one_game_with_shared_native_evaluator(
   )
 
 
+def _new_active_selfplay_game(game: pyspiel.Game, game_index: int) -> ActiveSelfPlayGame:
+  seed = FLAGS.seed + game_index * 100003
+  return ActiveSelfPlayGame(
+      state=game.new_initial_state(),
+      rng=np.random.default_rng(seed),
+      game_id=FLAGS.game_id_offset + game_index,
+      decision_records=[],
+  )
+
+
+def run_batched_native_guided_selfplay(
+    *,
+    game: pyspiel.Game,
+    writer: DatasetWriter,
+    guided_evaluator,
+    value_target_source: str,
+    progress_reporter: ProgressReporter,
+    progress_state_writer: ProgressStateWriter,
+    start_time: float,
+) -> tuple[int, np.ndarray]:
+  """Runs native guided self-play with an explicit batched search scheduler."""
+  max_active_games = min(max(1, FLAGS.concurrent_games), FLAGS.num_games)
+  completed_games = 0
+  total_decisions = 0
+  total_returns = np.zeros(game.num_players(), dtype=np.float64)
+  next_game_index = 0
+  active_games: list[ActiveSelfPlayGame] = []
+
+  while len(active_games) < max_active_games and next_game_index < FLAGS.num_games:
+    active_games.append(_new_active_selfplay_game(game, next_game_index))
+    next_game_index += 1
+
+  while active_games:
+    ready_games: list[ActiveSelfPlayGame] = []
+    surviving_games: list[ActiveSelfPlayGame] = []
+    for active_game in active_games:
+      while True:
+        if active_game.state.is_terminal():
+          returns = np.asarray(active_game.state.returns(), dtype=np.float32)
+          append_game_records(
+              writer,
+              decisions=active_game.decision_records,
+              game_id=active_game.game_id,
+              returns=returns,
+          )
+          completed_games += 1
+          total_decisions += active_game.decisions
+          total_returns += returns
+          progress_state_writer.write(
+              completed_games=completed_games,
+              total_decisions=total_decisions,
+              total_returns=total_returns,
+              finished=False,
+          )
+          if completed_games % FLAGS.games_per_shard == 0:
+            written = writer.flush()
+            logging.info(
+                "Wrote shard %d with %d records",
+                (completed_games // FLAGS.games_per_shard) - 1,
+                written,
+            )
+          log_completed_progress(
+              completed_games=completed_games,
+              total_decisions=total_decisions,
+              total_returns=total_returns,
+              start_time=start_time,
+              progress_reporter=progress_reporter,
+          )
+          break
+        if active_game.state.is_chance_node():
+          outcomes, probs = zip(*active_game.state.chance_outcomes())
+          action = int(active_game.rng.choice(outcomes, p=probs))
+          active_game.state.apply_action(action)
+          continue
+        ready_games.append(active_game)
+        surviving_games.append(active_game)
+        break
+
+    active_games = surviving_games
+    while len(active_games) < max_active_games and next_game_index < FLAGS.num_games:
+      active_games.append(_new_active_selfplay_game(game, next_game_index))
+      next_game_index += 1
+    if not ready_games:
+      continue
+
+    batched_states = [active_game.state for active_game in ready_games]
+    decision_seeds = [
+        int(active_game.rng.integers(0, np.iinfo(np.int32).max, dtype=np.int64))
+        for active_game in ready_games
+    ]
+    current_players = [active_game.state.current_player() for active_game in ready_games]
+    observations = [
+        dune_lib.observation_tensor(active_game.state, current_player)
+        for active_game, current_player in zip(
+            ready_games, current_players, strict=True
+        )
+    ]
+    batched_results = dune_lib.batched_native_guided_step_with_policy_value(
+        states=batched_states,
+        evaluator=guided_evaluator,
+        seeds=decision_seeds,
+        uct_c=FLAGS.uct_c,
+        max_simulations=FLAGS.max_simulations,
+        max_world_samples=FLAGS.max_world_samples,
+        child_selection_policy=FLAGS.guided_child_selection_policy,
+    )
+    for active_game, current_player, observation, result in zip(
+        ready_games, current_players, observations, batched_results, strict=True
+    ):
+      policy, action, root_value, _root_value_count = result
+      policy_actions, policy_probs = dune_lib.sparse_policy_arrays(policy)
+      active_game.decision_records.append(
+          DecisionRecord(
+              observation=observation,
+              target_policy_actions=policy_actions,
+              target_policy_probs=policy_probs,
+              player=current_player,
+              ply=active_game.decisions,
+              seat=current_player,
+              action_taken=int(action),
+              target_value=(
+                  float(root_value)
+                  if value_target_source == VALUE_TARGET_SOURCE_SEARCH_ROOT
+                  else None
+              ),
+          )
+      )
+      active_game.state.apply_action(int(action))
+      active_game.decisions += 1
+
+  return total_decisions, total_returns
+
+
 class ConcurrentProgressTracker:
   """Aggregates worker progress without serializing dataset payloads."""
 
@@ -879,18 +1067,24 @@ def main(argv: list[str]) -> None:
   if FLAGS.evaluator_type.strip().lower() == "checkpoint" and not FLAGS.policy_checkpoint:
     raise ValueError("--evaluator_type=checkpoint requires --policy_checkpoint.")
   output_dir = Path(FLAGS.output_dir)
-  game_string = dune_lib.build_game_string()
+  game_string = dune_lib.build_game_string(return_mode=FLAGS.return_mode)
   game = pyspiel.load_game(game_string)
   guided_device = None
   guided_model = None
   guided_metadata = None
   guided_backend = ""
+  guided_search_mode = "legacy"
   guided_evaluator = None
   torchscript_path = ""
   effective_concurrent_games = max(1, FLAGS.concurrent_games)
+  resolved_guided_batch_wait_us = int(FLAGS.guided_batch_wait_us)
+  resolved_evaluator_cache_size = int(FLAGS.evaluator_cache_size)
   value_target_source = VALUE_TARGET_SOURCE_TERMINAL_RETURN
   if FLAGS.evaluator_type.strip().lower() == "checkpoint":
     guided_device = dune_lib.resolve_device(FLAGS.device)
+    resolved_guided_batch_wait_us = dune_lib.resolve_guided_batch_wait_us(
+        guided_device, FLAGS.guided_batch_wait_us
+    )
     guided_backend = dune_lib.resolve_guided_backend(FLAGS.guided_backend)
     if guided_backend == "python":
       guided_model, guided_metadata, _ = dune_lib.load_checkpoint(
@@ -910,8 +1104,9 @@ def main(argv: list[str]) -> None:
           device=str(guided_device),
           batch_size=FLAGS.guided_batch_size,
           threads=FLAGS.guided_threads,
-          cache_size=FLAGS.evaluator_cache_size,
+          cache_size=resolved_evaluator_cache_size,
           cache_shards=FLAGS.guided_cache_shards,
+          batch_wait_us=resolved_guided_batch_wait_us,
       )
     if effective_concurrent_games > 1 and guided_backend != "cpp":
       logging.warning(
@@ -926,6 +1121,11 @@ def main(argv: list[str]) -> None:
         effective_concurrent_games,
     )
     effective_concurrent_games = 1
+  guided_search_mode = resolve_guided_search_mode(
+      evaluator_type=FLAGS.evaluator_type,
+      guided_backend=guided_backend,
+      concurrent_games=effective_concurrent_games,
+  )
   value_target_source = resolve_value_target_source(
       evaluator_type=FLAGS.evaluator_type,
       guided_backend=guided_backend,
@@ -942,7 +1142,7 @@ def main(argv: list[str]) -> None:
       "game_string": game_string,
       "leader_slugs": list(dune_lib.DEFAULT_LEADER_SLUGS),
       "players": dune_lib.DEFAULT_PLAYERS,
-      "return_mode": dune_lib.DEFAULT_RETURN_MODE,
+      "return_mode": FLAGS.return_mode,
       "uct_c": FLAGS.uct_c,
       "max_simulations": FLAGS.max_simulations,
       "max_world_samples": FLAGS.max_world_samples,
@@ -956,8 +1156,12 @@ def main(argv: list[str]) -> None:
       "policy_torchscript": "",
       "guided_backend_requested": FLAGS.guided_backend,
       "guided_backend_resolved": "",
+      "guided_search_mode_requested": FLAGS.guided_search_mode,
+      "guided_search_mode_resolved": guided_search_mode,
       "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
-      "guided_evaluator_cache_size": FLAGS.evaluator_cache_size,
+      "guided_batch_size": FLAGS.guided_batch_size,
+      "guided_batch_wait_us": resolved_guided_batch_wait_us,
+      "guided_evaluator_cache_size": resolved_evaluator_cache_size,
       "concurrent_games": effective_concurrent_games,
       "dataset_version": DATASET_VERSION,
       "value_target_source": value_target_source,
@@ -988,9 +1192,32 @@ def main(argv: list[str]) -> None:
     metadata["guided_backend_resolved"] = guided_backend
     metadata["policy_torchscript"] = torchscript_path
     metadata["search_backend"] = {
-        "cpp": "cpp_ismcts_policy_guided",
+        "cpp": (
+            "cpp_batched_guided_ismcts"
+            if guided_search_mode == "batched"
+            else "cpp_ismcts_policy_guided"
+        ),
         "python": "python_ismcts_policy_guided",
     }[guided_backend]
+    logging.info(
+        "Resolved guided self-play config: backend=%s search_mode=%s "
+        "batch_size=%d batch_wait_us=%d threads=%d concurrent_games=%d "
+        "cache_size=%d cache_shards=%d",
+        guided_backend,
+        guided_search_mode,
+        FLAGS.guided_batch_size,
+        resolved_guided_batch_wait_us,
+        FLAGS.guided_threads,
+        effective_concurrent_games,
+        resolved_evaluator_cache_size,
+        FLAGS.guided_cache_shards,
+    )
+    if guided_search_mode == "batched" and resolved_evaluator_cache_size > 0:
+      logging.warning(
+          "Batched guided search is typically faster with "
+          "--evaluator_cache_size=0; cache_size=%d may reduce throughput.",
+          resolved_evaluator_cache_size,
+      )
   (output_dir / "metadata.json").write_text(
       json.dumps(metadata, indent=2, sort_keys=True) + "\n"
   )
@@ -1011,17 +1238,28 @@ def main(argv: list[str]) -> None:
   )
 
   if effective_concurrent_games > 1:
-    total_decisions, total_returns = run_concurrent_native_guided_selfplay(
-        game=game,
-        writer=writer,
-        guided_device=guided_device,
-        guided_evaluator=guided_evaluator,
-        torchscript_path=torchscript_path,
-        value_target_source=value_target_source,
-        progress_reporter=progress_reporter,
-        progress_state_writer=progress_state_writer,
-        start_time=start_time,
-    )
+    if guided_search_mode == "batched":
+      total_decisions, total_returns = run_batched_native_guided_selfplay(
+          game=game,
+          writer=writer,
+          guided_evaluator=guided_evaluator,
+          value_target_source=value_target_source,
+          progress_reporter=progress_reporter,
+          progress_state_writer=progress_state_writer,
+          start_time=start_time,
+      )
+    else:
+      total_decisions, total_returns = run_concurrent_native_guided_selfplay(
+          game=game,
+          writer=writer,
+          guided_device=guided_device,
+          guided_evaluator=guided_evaluator,
+          torchscript_path=torchscript_path,
+          value_target_source=value_target_source,
+          progress_reporter=progress_reporter,
+          progress_state_writer=progress_state_writer,
+          start_time=start_time,
+      )
   else:
     for game_index in range(FLAGS.num_games):
       decisions, returns = play_one_game(
@@ -1080,8 +1318,12 @@ def main(argv: list[str]) -> None:
       "decisions_per_second": total_decisions / elapsed,
       "simulations_per_second": (total_decisions * FLAGS.max_simulations) / elapsed,
       "average_returns": (total_returns / max(FLAGS.num_games, 1)).tolist(),
+      "return_mode": FLAGS.return_mode,
       "guided_backend_requested": FLAGS.guided_backend,
       "guided_backend_resolved": guided_backend,
+      "guided_search_mode_requested": FLAGS.guided_search_mode,
+      "guided_search_mode_resolved": guided_search_mode,
+      "guided_batch_wait_us": resolved_guided_batch_wait_us,
       "policy_torchscript": torchscript_path,
       "concurrent_games": effective_concurrent_games,
       "value_target_source": value_target_source,
@@ -1093,6 +1335,20 @@ def main(argv: list[str]) -> None:
           guided_evaluator
       ),
   }
+  batch_stats = summary["guided_evaluator_stats"].get("batch_size", {})
+  if (
+      guided_search_mode == "batched"
+      and batch_stats
+      and FLAGS.guided_batch_size > 0
+  ):
+    avg_batch_size = float(batch_stats.get("avg", 0.0))
+    if avg_batch_size < 0.75 * float(FLAGS.guided_batch_size):
+      logging.warning(
+          "Guided evaluator appears underfed: avg_batch_size=%.2f "
+          "configured_batch_size=%d",
+          avg_batch_size,
+          FLAGS.guided_batch_size,
+      )
   (output_dir / "run_summary.json").write_text(
       json.dumps(summary, indent=2, sort_keys=True) + "\n"
   )

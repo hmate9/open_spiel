@@ -107,6 +107,8 @@ set(PYTHON_BINDINGS ${PYTHON_BINDINGS}
   pybind11/python_policy.h
   pybind11/utils.cc
   pybind11/utils.h
+  ../games/dune_imperium/batched_guided_ismcts.cc
+  ../games/dune_imperium/batched_guided_ismcts.h
   ../games/dune_imperium/torchscript_evaluator.cc
   ../games/dune_imperium/torchscript_evaluator.h
 )

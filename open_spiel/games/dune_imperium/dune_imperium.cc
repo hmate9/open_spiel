@@ -70,6 +70,22 @@ namespace {
 
 using json = nlohmann::json;
 
+constexpr int kMaxGameRounds = 10;
+constexpr double kWinFastVpWinBonus = 100.0;
+constexpr double kWinFastVpPerRemainingRound = 1.0;
+constexpr double kWinFastVpFinalVpScale = 0.1;
+constexpr double kMaxFinalVpUtility = 20.0;
+
+ReturnMode ParseReturnMode(const std::string& mode) {
+  const std::string normalized = std::string(absl::AsciiStrToLower(mode));
+  if (normalized == "final_vp") return ReturnMode::kFinalVp;
+  if (normalized == "win_loss") return ReturnMode::kWinLoss;
+  if (normalized == "win_fast_vp") return ReturnMode::kWinFastVp;
+  SpielFatalError(absl::StrCat(
+      "Unsupported dune_imperium return_mode: ", mode,
+      ". Expected one of final_vp, win_loss, or win_fast_vp."));
+}
+
 enum class PerfMetric {
   kClone = 0,
   kResampleFromInfostate = 1,
@@ -1974,16 +1990,20 @@ double DuneImperiumGame::MinUtility() const {
 }
 
 double DuneImperiumGame::MaxUtility() const {
-  return return_mode_ == ReturnMode::kWinLoss ? 1.0 : 20.0;
+  if (return_mode_ == ReturnMode::kWinLoss) return 1.0;
+  if (return_mode_ == ReturnMode::kWinFastVp) {
+    return kWinFastVpWinBonus +
+           (kMaxGameRounds - 1) * kWinFastVpPerRemainingRound +
+           kWinFastVpFinalVpScale * kMaxFinalVpUtility;
+  }
+  return kMaxFinalVpUtility;
 }
 
 DuneImperiumGame::DuneImperiumGame(const GameParameters& params)
     : Game(kGameType, params),
       players_(ParameterValue<int>("players", 3)),
-      return_mode_(Lower(ParameterValue<std::string>("return_mode", "final_vp")) ==
-                           "win_loss"
-                       ? ReturnMode::kWinLoss
-                       : ReturnMode::kFinalVp),
+      return_mode_(
+          ParseReturnMode(ParameterValue<std::string>("return_mode", "final_vp"))),
       seed_(ParameterValue<int>("rng_seed", kDefaultSeed)) {
   SPIEL_CHECK_TRUE(players_ == 3 || players_ == 4);
   leader_for_player_.fill(-1);
@@ -3687,20 +3707,24 @@ bool DuneImperiumState::IsTerminal() const { return phase_ == Phase::kTerminal; 
 std::vector<double> DuneImperiumState::Returns() const {
   std::vector<double> returns(players_.size(), 0.0);
   if (!IsTerminal()) return returns;
+  std::vector<int> final_scores(players_.size(), 0);
+  for (int p = 0; p < players_.size(); ++p) {
+    final_scores[p] = players_[p].score + EndgameVictoryPoints(*this, p);
+  }
   if (parent_game_.return_mode() == ReturnMode::kFinalVp) {
     for (int p = 0; p < players_.size(); ++p) {
-      returns[p] = players_[p].score + EndgameVictoryPoints(*this, p);
+      returns[p] = final_scores[p];
     }
     return returns;
   }
 
   std::vector<int> ranking(players_.size());
   std::iota(ranking.begin(), ranking.end(), 0);
-  auto better = [this](int lhs, int rhs) {
+  auto better = [this, &final_scores](int lhs, int rhs) {
     const DunePlayerState& a = players_[lhs];
     const DunePlayerState& b = players_[rhs];
-    const int lhs_score = a.score + EndgameVictoryPoints(*this, lhs);
-    const int rhs_score = b.score + EndgameVictoryPoints(*this, rhs);
+    const int lhs_score = final_scores[lhs];
+    const int rhs_score = final_scores[rhs];
     if (lhs_score != rhs_score) return lhs_score > rhs_score;
     if (a.spice + EndgameSpiceBonus(*this, lhs) !=
         b.spice + EndgameSpiceBonus(*this, rhs)) {
@@ -3717,6 +3741,22 @@ std::vector<double> DuneImperiumState::Returns() const {
   auto tied = [&better](int lhs, int rhs) {
     return !better(lhs, rhs) && !better(rhs, lhs);
   };
+  if (parent_game_.return_mode() == ReturnMode::kWinFastVp) {
+    // Winning dominates. Among winners, earlier finishes outrank later ones,
+    // and final VP only breaks ties inside the same finish round.
+    const double speed_bonus =
+        std::max(0, kMaxGameRounds - round_) * kWinFastVpPerRemainingRound;
+    for (int p = 0; p < players_.size(); ++p) {
+      returns[p] = kWinFastVpFinalVpScale * final_scores[p];
+    }
+    returns[ranking.front()] += kWinFastVpWinBonus + speed_bonus;
+    for (int i = 1; i < ranking.size(); ++i) {
+      if (tied(ranking.front(), ranking[i])) {
+        returns[ranking[i]] += kWinFastVpWinBonus + speed_bonus;
+      }
+    }
+    return returns;
+  }
   returns[ranking.front()] = 1.0;
   for (int i = 1; i < ranking.size(); ++i) returns[ranking[i]] = -1.0;
   for (int i = 1; i < ranking.size(); ++i) {

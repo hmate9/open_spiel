@@ -31,10 +31,13 @@ set -euo pipefail
 #   BOOTSTRAP_MAX_SIMULATIONS=512
 #   GUIDED_MAX_SIMULATIONS=64
 #   GUIDED_BACKEND=cpp
-#   GUIDED_BATCH_SIZE=8
+#   GUIDED_SEARCH_MODE=batched
+#   GUIDED_BATCH_SIZE=24
+#   GUIDED_BATCH_WAIT_US=200
 #   GUIDED_THREADS=1
 #   GUIDED_CACHE_SHARDS=16
-#   GUIDED_CONCURRENT_GAMES=12
+#   GUIDED_CONCURRENT_GAMES=24
+#   GUIDED_EVALUATOR_CACHE_SIZE=0
 #   MAX_WORLD_SAMPLES=16
 #   BOOTSTRAP_EVALUATOR_TYPE=heuristic
 #   VALUE_TARGET_STRATEGY=search_root
@@ -577,13 +580,17 @@ run_round() {
         guided_concurrent_games="${GUIDED_CONCURRENT_GAMES}"
       fi
       log "Round ${tag}: checkpoint-guided self-play from ${previous_checkpoint}"
+      log "Round ${tag}: guided config backend=${GUIDED_BACKEND} search_mode=${GUIDED_SEARCH_MODE} batch_size=${GUIDED_BATCH_SIZE} batch_wait_us=${GUIDED_BATCH_WAIT_US} threads=${GUIDED_THREADS} concurrent_games=${guided_concurrent_games} cache_size=${GUIDED_EVALUATOR_CACHE_SIZE} cache_shards=${GUIDED_CACHE_SHARDS}"
       run_selfplay_workers "${round_dir}" "${round_seed}" \
         --evaluator_type=checkpoint \
         --policy_checkpoint="${previous_checkpoint}" \
         --guided_backend="${GUIDED_BACKEND}" \
+        --guided_search_mode="${GUIDED_SEARCH_MODE}" \
         --device="${SELFPLAY_DEVICE}" \
         --max_simulations="${GUIDED_MAX_SIMULATIONS}" \
+        --evaluator_cache_size="${GUIDED_EVALUATOR_CACHE_SIZE}" \
         --guided_batch_size="${GUIDED_BATCH_SIZE}" \
+        --guided_batch_wait_us="${GUIDED_BATCH_WAIT_US}" \
         --guided_cache_shards="${GUIDED_CACHE_SHARDS}" \
         --concurrent_games="${guided_concurrent_games}" \
         --guided_child_selection_policy="${GUIDED_CHILD_SELECTION_POLICY}"
@@ -684,11 +691,38 @@ MAX_WORLD_SAMPLES="${MAX_WORLD_SAMPLES:-16}"
 BOOTSTRAP_EVALUATOR_TYPE="${BOOTSTRAP_EVALUATOR_TYPE:-heuristic}"
 VALUE_TARGET_STRATEGY="${VALUE_TARGET_STRATEGY:-search_root}"
 GUIDED_BACKEND="${GUIDED_BACKEND:-cpp}"
+GUIDED_SEARCH_MODE="${GUIDED_SEARCH_MODE:-batched}"
 GUIDED_CHILD_SELECTION_POLICY="${GUIDED_CHILD_SELECTION_POLICY:-puct}"
 GUIDED_THREADS="${GUIDED_THREADS:-1}"
-GUIDED_BATCH_SIZE="${GUIDED_BATCH_SIZE:-8}"
+if [[ -n "${GUIDED_BATCH_SIZE:-}" ]]; then
+  GUIDED_BATCH_SIZE="${GUIDED_BATCH_SIZE}"
+elif [[ "${SELFPLAY_DEVICE}" == "mps" && "${SELFPLAY_WORKERS}" == "1" ]]; then
+  GUIDED_BATCH_SIZE="24"
+else
+  GUIDED_BATCH_SIZE="8"
+fi
+if [[ -n "${GUIDED_BATCH_WAIT_US:-}" ]]; then
+  GUIDED_BATCH_WAIT_US="${GUIDED_BATCH_WAIT_US}"
+elif [[ "${SELFPLAY_DEVICE}" == "mps" ]]; then
+  GUIDED_BATCH_WAIT_US="200"
+else
+  GUIDED_BATCH_WAIT_US="100"
+fi
 GUIDED_CACHE_SHARDS="${GUIDED_CACHE_SHARDS:-16}"
-GUIDED_CONCURRENT_GAMES="${GUIDED_CONCURRENT_GAMES:-12}"
+if [[ -n "${GUIDED_EVALUATOR_CACHE_SIZE:-}" ]]; then
+  GUIDED_EVALUATOR_CACHE_SIZE="${GUIDED_EVALUATOR_CACHE_SIZE}"
+elif [[ "${GUIDED_SEARCH_MODE}" == "batched" && "${SELFPLAY_DEVICE}" == "mps" && "${SELFPLAY_WORKERS}" == "1" ]]; then
+  GUIDED_EVALUATOR_CACHE_SIZE="0"
+else
+  GUIDED_EVALUATOR_CACHE_SIZE="4096"
+fi
+if [[ -n "${GUIDED_CONCURRENT_GAMES:-}" ]]; then
+  GUIDED_CONCURRENT_GAMES="${GUIDED_CONCURRENT_GAMES}"
+elif [[ "${SELFPLAY_DEVICE}" == "mps" && "${SELFPLAY_WORKERS}" == "1" ]]; then
+  GUIDED_CONCURRENT_GAMES="24"
+else
+  GUIDED_CONCURRENT_GAMES="12"
+fi
 ROLLOUT_COUNT="${ROLLOUT_COUNT:-1}"
 BATCH_SIZE="${BATCH_SIZE:-1024}"
 EPOCHS="${EPOCHS:-50}"

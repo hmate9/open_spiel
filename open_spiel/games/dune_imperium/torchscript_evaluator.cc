@@ -64,6 +64,8 @@ struct CacheKey {
 
 struct DuneImperiumTorchScriptEvaluator::Impl {
 #if OPEN_SPIEL_BUILD_WITH_LIBTORCH
+  using InferenceOutputs = DuneImperiumTorchScriptOutputs;
+
   struct InferenceInputs {
     CacheKey key;
     int current_player;
@@ -71,13 +73,12 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     std::vector<float> observations;
   };
 
-  struct InferenceOutputs {
-    std::vector<double> values;
-    ActionsAndProbs policy;
-  };
-
   struct BatchScratch {
     std::vector<float> flat_observations;
+    std::vector<int64_t> policy_rows;
+    std::vector<int64_t> legal_action_lengths;
+    std::vector<int64_t> padded_legal_actions;
+    std::vector<uint8_t> legal_action_mask;
   };
 
   struct TimingStatsSnapshot {
@@ -99,7 +100,7 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
 
   Impl(const Game& game, const std::string& torchscript_path,
        const std::string& device, int batch_size, int threads, int cache_size,
-       int cache_shards)
+       int cache_shards, int batch_wait_us)
       : game(game),
         num_players(game.NumPlayers()),
         observation_size(game.ObservationTensorShape()[0]),
@@ -119,6 +120,11 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     }
 
     torch_device = torch::Device(device);
+    this->batch_wait_us = batch_wait_us > 0
+                              ? batch_wait_us
+                              : (torch_device.type() == c10::DeviceType::MPS
+                                     ? 200
+                                     : 100);
     thread_count = batch_size > 1 ? std::max(0, threads) : 0;
     const int model_copies = std::max(1, thread_count);
     modules.reserve(model_copies);
@@ -200,10 +206,34 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     absl::Time pack_start = absl::Now();
     scratch->flat_observations.clear();
     scratch->flat_observations.reserve(total_rows * observation_size);
+    scratch->policy_rows.clear();
+    scratch->policy_rows.reserve(batch_states);
+    scratch->legal_action_lengths.clear();
+    scratch->legal_action_lengths.reserve(batch_states);
+    int max_legal_actions = 0;
     for (const InferenceInputs& input : batch_inputs) {
       scratch->flat_observations.insert(scratch->flat_observations.end(),
                                         input.observations.begin(),
                                         input.observations.end());
+      scratch->policy_rows.push_back(
+          static_cast<int64_t>(scratch->policy_rows.size() * num_players +
+                               input.current_player));
+      const int legal_count = input.legal_actions.size();
+      scratch->legal_action_lengths.push_back(legal_count);
+      max_legal_actions = std::max(max_legal_actions, legal_count);
+    }
+
+    scratch->padded_legal_actions.assign(batch_states * max_legal_actions, 0);
+    scratch->legal_action_mask.assign(batch_states * max_legal_actions, 0);
+    for (int batch_index = 0; batch_index < batch_states; ++batch_index) {
+      const InferenceInputs& input = batch_inputs[batch_index];
+      for (int legal_index = 0; legal_index < input.legal_actions.size();
+           ++legal_index) {
+        const int offset = batch_index * max_legal_actions + legal_index;
+        scratch->padded_legal_actions[offset] =
+            static_cast<int64_t>(input.legal_actions[legal_index]);
+        scratch->legal_action_mask[offset] = 1;
+      }
     }
 
     torch::Tensor observation_tensor =
@@ -224,64 +254,67 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     SPIEL_CHECK_EQ(tuple->elements().size(), 2);
     torch::Tensor logits_tensor = tuple->elements()[0].toTensor();
     torch::Tensor values_tensor = tuple->elements()[1].toTensor();
-    std::vector<int64_t> policy_rows(batch_states);
-    for (int batch_index = 0; batch_index < batch_states; ++batch_index) {
-      policy_rows[batch_index] =
-          static_cast<int64_t>(batch_index * num_players +
-                               batch_inputs[batch_index].current_player);
-    }
     torch::Tensor row_indices_tensor =
-        torch::tensor(policy_rows, torch::TensorOptions().dtype(torch::kInt64));
+        torch::from_blob(scratch->policy_rows.data(), {batch_states},
+                         torch::TensorOptions().dtype(torch::kInt64))
+            .clone();
+    torch::Tensor legal_index_tensor =
+        torch::from_blob(scratch->padded_legal_actions.data(),
+                         {batch_states, max_legal_actions},
+                         torch::TensorOptions().dtype(torch::kInt64))
+            .clone();
+    torch::Tensor legal_mask_tensor =
+        torch::from_blob(scratch->legal_action_mask.data(),
+                         {batch_states, max_legal_actions},
+                         torch::TensorOptions().dtype(torch::kUInt8))
+            .to(torch::kBool)
+            .clone();
     if (!logits_tensor.device().is_cpu()) {
       row_indices_tensor = row_indices_tensor.to(logits_tensor.device());
+      legal_index_tensor = legal_index_tensor.to(logits_tensor.device());
+      legal_mask_tensor = legal_mask_tensor.to(logits_tensor.device());
     }
-    logits_tensor = logits_tensor.index_select(0, row_indices_tensor);
-    if (!logits_tensor.device().is_cpu()) {
-      logits_tensor = logits_tensor.to(torch::kCPU);
+    torch::Tensor current_player_logits =
+        logits_tensor.index_select(0, row_indices_tensor);
+    torch::Tensor gathered_legal_logits =
+        current_player_logits.gather(/*dim=*/1, legal_index_tensor);
+    torch::Tensor masked_legal_logits = gathered_legal_logits.masked_fill(
+        ~legal_mask_tensor, std::numeric_limits<float>::lowest());
+    torch::Tensor legal_probability_tensor =
+        torch::softmax(masked_legal_logits, /*dim=*/1);
+    torch::Tensor reshaped_values_tensor =
+        values_tensor.reshape({batch_states, num_players});
+    reshaped_values_tensor =
+        reshaped_values_tensor * value_std + value_mean;
+    if (!legal_probability_tensor.device().is_cpu()) {
+      legal_probability_tensor = legal_probability_tensor.to(torch::kCPU);
     }
-    if (!values_tensor.device().is_cpu()) {
-      values_tensor = values_tensor.to(torch::kCPU);
+    if (!reshaped_values_tensor.device().is_cpu()) {
+      reshaped_values_tensor = reshaped_values_tensor.to(torch::kCPU);
     }
-    logits_tensor = logits_tensor.contiguous();
-    values_tensor = values_tensor.contiguous();
+    legal_probability_tensor = legal_probability_tensor.contiguous();
+    reshaped_values_tensor = reshaped_values_tensor.contiguous();
 
-    auto logits = logits_tensor.accessor<float, 2>();
-    auto values = values_tensor.accessor<float, 1>();
+    auto legal_probabilities = legal_probability_tensor.accessor<float, 2>();
+    auto values = reshaped_values_tensor.accessor<float, 2>();
 
     std::vector<InferenceOutputs> outputs(batch_states);
     for (int batch_index = 0; batch_index < batch_states; ++batch_index) {
       InferenceOutputs& output = outputs[batch_index];
       output.values.resize(num_players);
-      const int row_offset = batch_index * num_players;
       for (int player = 0; player < num_players; ++player) {
-        output.values[player] =
-            values[row_offset + player] * value_std + value_mean;
+        output.values[player] = values[batch_index][player];
       }
       const InferenceInputs& input = batch_inputs[batch_index];
       if (input.legal_actions.empty()) {
         continue;
       }
-      std::vector<double> legal_logits;
-      legal_logits.reserve(input.legal_actions.size());
-      double max_logit = -std::numeric_limits<double>::infinity();
-      for (Action action : input.legal_actions) {
-        const double logit = logits[batch_index][action];
-        legal_logits.push_back(logit);
-        max_logit = std::max(max_logit, logit);
-      }
-      double total = 0.0;
-      for (double& logit : legal_logits) {
-        logit = std::exp(logit - max_logit);
-        total += logit;
-      }
-      if (!std::isfinite(total) || total <= 0.0) {
-        total = static_cast<double>(input.legal_actions.size());
-        std::fill(legal_logits.begin(), legal_logits.end(), 1.0);
-      }
       output.policy.reserve(input.legal_actions.size());
-      for (int i = 0; i < input.legal_actions.size(); ++i) {
+      for (int legal_index = 0; legal_index < input.legal_actions.size();
+           ++legal_index) {
         output.policy.push_back(
-            {input.legal_actions[i], legal_logits[i] / total});
+            {input.legal_actions[legal_index],
+             legal_probabilities[batch_index][legal_index]});
       }
     }
     AddTimingStat(&timing_stats.policy_postprocess,
@@ -383,7 +416,7 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
             break;
           }
           if (batch_inputs.empty()) {
-            deadline = absl::Now() + absl::Microseconds(100);
+            deadline = absl::Now() + absl::Microseconds(batch_wait_us);
           }
           batch_inputs.push_back(std::move(item->inputs));
           enqueue_times.push_back(item->enqueue_time);
@@ -420,6 +453,7 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
   const int num_players;
   const int observation_size;
   int batch_size;
+  int batch_wait_us = 100;
   int thread_count = 0;
   torch::Device torch_device = torch::kCPU;
   double value_mean = 0.0;
@@ -430,6 +464,7 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
   ThreadedQueue<QueueItem> queue;
   StopToken stop;
   std::vector<Thread> inference_threads;
+  absl::Mutex direct_eval_mu;
   absl::Mutex inference_queue_mu;
   absl::Mutex inflight_mu;
   absl::Mutex stats_mu;
@@ -444,10 +479,11 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
 DuneImperiumTorchScriptEvaluator::DuneImperiumTorchScriptEvaluator(
     const Game& game, const std::string& torchscript_path,
     const std::string& device, int batch_size, int threads, int cache_size,
-    int cache_shards) {
+    int cache_shards, int batch_wait_us) {
 #if OPEN_SPIEL_BUILD_WITH_LIBTORCH
   impl_ = std::make_unique<Impl>(game, torchscript_path, device, batch_size,
-                                 threads, cache_size, cache_shards);
+                                 threads, cache_size, cache_shards,
+                                 batch_wait_us);
 #else
   (void)game;
   (void)torchscript_path;
@@ -456,6 +492,7 @@ DuneImperiumTorchScriptEvaluator::DuneImperiumTorchScriptEvaluator(
   (void)threads;
   (void)cache_size;
   (void)cache_shards;
+  (void)batch_wait_us;
   impl_ = std::make_unique<Impl>();
 #endif
 }
@@ -486,6 +523,106 @@ ActionsAndProbs DuneImperiumTorchScriptEvaluator::Prior(const State& state) {
   }
   return impl_->Inference(state).policy;
 #else
+  SpielFatalError(
+      "Dune TorchScript evaluator requires OPEN_SPIEL_BUILD_WITH_LIBTORCH.");
+  return {};
+#endif
+}
+
+std::vector<DuneImperiumTorchScriptOutputs>
+DuneImperiumTorchScriptEvaluator::EvaluatePriorBatch(
+    absl::Span<const State* const> states) {
+#if OPEN_SPIEL_BUILD_WITH_LIBTORCH
+  std::vector<DuneImperiumTorchScriptOutputs> outputs(states.size());
+  if (states.empty()) {
+    return outputs;
+  }
+
+  std::vector<Impl::InferenceInputs> batch_inputs;
+  std::vector<CacheKey> batch_keys;
+  absl::flat_hash_map<CacheKey, int> pending_by_key;
+  batch_inputs.reserve(states.size());
+  batch_keys.reserve(states.size());
+
+  for (int state_index = 0; state_index < states.size(); ++state_index) {
+    const State* state = states[state_index];
+    SPIEL_CHECK_TRUE(state != nullptr);
+    if (state->IsTerminal()) {
+      outputs[state_index].values = state->Returns();
+      continue;
+    }
+    if (state->IsChanceNode()) {
+      outputs[state_index].policy = state->ChanceOutcomes();
+      continue;
+    }
+
+    const auto* dune_state =
+        dynamic_cast<const DuneImperiumState*>(state);
+    SPIEL_CHECK_TRUE(dune_state != nullptr);
+    const CacheKey key = Impl::KeyForState(*dune_state);
+    if (!impl_->cache.empty()) {
+      absl::Time cache_lookup_start = absl::Now();
+      const int cache_shard = key.hi % impl_->cache.size();
+      absl::optional<const Impl::InferenceOutputs> cached =
+          impl_->cache[cache_shard]->Get(key);
+      if (cached) {
+        impl_->AddTimingStat(&impl_->timing_stats.cache_lookup_hit,
+                             absl::Now() - cache_lookup_start);
+        outputs[state_index] = *cached;
+        continue;
+      }
+      impl_->AddTimingStat(&impl_->timing_stats.cache_lookup_miss,
+                           absl::Now() - cache_lookup_start);
+    }
+
+    auto [pending_it, inserted] =
+        pending_by_key.try_emplace(key, batch_inputs.size());
+    if (inserted) {
+      absl::Time input_build_start = absl::Now();
+      batch_inputs.push_back(impl_->BuildInputs(*state));
+      batch_keys.push_back(key);
+      impl_->AddTimingStat(&impl_->timing_stats.input_build,
+                           absl::Now() - input_build_start);
+    }
+  }
+
+  if (!batch_inputs.empty()) {
+    Impl::BatchScratch scratch;
+    std::vector<Impl::InferenceOutputs> batch_outputs;
+    {
+      absl::MutexLock lock(&impl_->direct_eval_mu);
+      {
+        absl::MutexLock stats_lock(&impl_->stats_mu);
+        impl_->batch_size_stats.Add(batch_inputs.size());
+        impl_->batch_size_hist.Add(batch_inputs.size());
+      }
+      batch_outputs = impl_->EvaluateBatchVector(impl_->modules[0], batch_inputs,
+                                                 &scratch);
+    }
+    for (int batch_index = 0; batch_index < batch_outputs.size(); ++batch_index) {
+      if (!impl_->cache.empty()) {
+        const int cache_shard = batch_keys[batch_index].hi % impl_->cache.size();
+        impl_->cache[cache_shard]->Set(batch_keys[batch_index],
+                                       batch_outputs[batch_index]);
+      }
+    }
+    for (int state_index = 0; state_index < states.size(); ++state_index) {
+      const State* state = states[state_index];
+      if (state == nullptr || state->IsTerminal() || state->IsChanceNode()) {
+        continue;
+      }
+      const auto* dune_state =
+          dynamic_cast<const DuneImperiumState*>(state);
+      SPIEL_CHECK_TRUE(dune_state != nullptr);
+      const CacheKey key = Impl::KeyForState(*dune_state);
+      const int batch_index = pending_by_key.find(key)->second;
+      outputs[state_index] = batch_outputs[batch_index];
+    }
+  }
+
+  return outputs;
+#else
+  (void)states;
   SpielFatalError(
       "Dune TorchScript evaluator requires OPEN_SPIEL_BUILD_WITH_LIBTORCH.");
   return {};
@@ -570,10 +707,10 @@ MakeDuneImperiumTorchScriptEvaluator(const Game& game,
                                      const std::string& torchscript_path,
                                      const std::string& device, int batch_size,
                                      int threads, int cache_size,
-                                     int cache_shards) {
+                                     int cache_shards, int batch_wait_us) {
   return std::make_shared<DuneImperiumTorchScriptEvaluator>(
       game, torchscript_path, device, batch_size, threads, cache_size,
-      cache_shards);
+      cache_shards, batch_wait_us);
 }
 
 }  // namespace dune_imperium

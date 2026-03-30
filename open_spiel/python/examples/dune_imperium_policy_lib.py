@@ -41,6 +41,7 @@ DEFAULT_LEADER_SLUGS = (
 
 DEFAULT_PLAYERS = 3
 DEFAULT_RETURN_MODE = "final_vp"
+EXPERT_RETURN_MODE = "win_fast_vp"
 DEFAULT_NUM_ACTIONS = 4096
 SUPPORTED_GUIDED_BACKENDS = ("auto", "cpp", "python")
 _DUNE_PERF_METRICS = (
@@ -59,7 +60,7 @@ def build_game_string(
     return_mode: str = DEFAULT_RETURN_MODE,
     leader_slugs: Sequence[str] = DEFAULT_LEADER_SLUGS,
 ) -> str:
-  """Builds the canonical Dune game string used by the expert pipeline."""
+  """Builds the canonical fixed-leader 3-player Dune game string."""
   if players != 3:
     raise ValueError(
         f"Only 3-player training is supported in this pipeline, got {players}."
@@ -218,6 +219,14 @@ def resolve_device(device_name: str) -> torch.device:
       return torch.device("mps")
     return torch.device("cpu")
   return torch.device(device_name)
+
+
+def resolve_guided_batch_wait_us(device: str | torch.device, requested: int) -> int:
+  """Resolves the native guided evaluator batch wait for the target device."""
+  if requested > 0:
+    return int(requested)
+  resolved_device = device if isinstance(device, torch.device) else torch.device(device)
+  return 200 if resolved_device.type == "mps" else 100
 
 
 def parse_hidden_sizes(spec: str | Sequence[int]) -> tuple[int, ...]:
@@ -655,6 +664,7 @@ def create_native_guided_evaluator(
     threads: int,
     cache_size: int,
     cache_shards: int = 1,
+    batch_wait_us: int = 0,
 ):
   """Builds the native TorchScript-backed evaluator for guided C++ ISMCTS."""
   if not torchscript_guided_enabled():
@@ -669,6 +679,7 @@ def create_native_guided_evaluator(
       int(threads),
       int(cache_size),
       int(cache_shards),
+      int(batch_wait_us),
   )
 
 
@@ -691,6 +702,36 @@ def create_native_guided_ismcts_bot(
       max_world_samples,
       pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
       guided_child_selection_policy_pyspiel(child_selection_policy),
+  )
+
+
+def batched_native_guided_step_with_policy_value(
+    *,
+    states: Sequence[pyspiel.State],
+    evaluator,
+    seeds: Sequence[int],
+    uct_c: float,
+    max_simulations: int,
+    max_world_samples: int,
+    child_selection_policy: str = "puct",
+) -> list[tuple[list[tuple[int, float]], int, float, int]]:
+  """Runs several guided ISMCTS root searches in one native batched pass."""
+  if len(states) != len(seeds):
+    raise ValueError(
+        f"Expected one seed per state, got {len(states)} states and "
+        f"{len(seeds)} seeds."
+    )
+  return list(
+      pyspiel.dune_imperium_batched_guided_step_with_policy_value(
+          states,
+          evaluator,
+          [int(seed) for seed in seeds],
+          float(uct_c),
+          int(max_simulations),
+          int(max_world_samples),
+          pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+          guided_child_selection_policy_pyspiel(child_selection_policy),
+      )
   )
 
 

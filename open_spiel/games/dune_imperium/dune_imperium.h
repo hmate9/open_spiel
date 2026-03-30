@@ -43,6 +43,7 @@ inline constexpr int kObservationTensorSize = 512;
 enum class ReturnMode {
   kFinalVp = 0,
   kWinLoss = 1,
+  kWinFastVp = 2,
 };
 
 enum class Phase {

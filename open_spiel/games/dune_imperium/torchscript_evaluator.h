@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "open_spiel/abseil-cpp/absl/types/span.h"
 #include "open_spiel/algorithms/mcts.h"
 #include "open_spiel/spiel.h"
 #include "open_spiel/utils/lru_cache.h"
@@ -27,6 +28,11 @@
 
 namespace open_spiel {
 namespace dune_imperium {
+
+struct DuneImperiumTorchScriptOutputs {
+  std::vector<double> values;
+  ActionsAndProbs policy;
+};
 
 // Evaluates Dune: Imperium states with a TorchScript-exported policy/value MLP.
 //
@@ -38,11 +44,15 @@ class DuneImperiumTorchScriptEvaluator : public algorithms::Evaluator {
                                    const std::string& torchscript_path,
                                    const std::string& device, int batch_size,
                                    int threads, int cache_size,
-                                   int cache_shards = 1);
+                                   int cache_shards = 1,
+                                   int batch_wait_us = 0);
   ~DuneImperiumTorchScriptEvaluator() override;
 
   std::vector<double> Evaluate(const State& state) override;
   ActionsAndProbs Prior(const State& state) override;
+
+  std::vector<DuneImperiumTorchScriptOutputs> EvaluatePriorBatch(
+      absl::Span<const State* const> states);
 
   void ClearCache();
   LRUCacheInfo CacheInfo();
@@ -63,7 +73,8 @@ MakeDuneImperiumTorchScriptEvaluator(const Game& game,
                                      const std::string& torchscript_path,
                                      const std::string& device, int batch_size,
                                      int threads, int cache_size,
-                                     int cache_shards = 1);
+                                     int cache_shards = 1,
+                                     int batch_wait_us = 0);
 
 }  // namespace dune_imperium
 }  // namespace open_spiel

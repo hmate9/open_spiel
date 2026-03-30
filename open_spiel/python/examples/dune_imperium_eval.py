@@ -74,6 +74,11 @@ flags.DEFINE_integer(
     "Number of games to run for each seat rotation of the lineup.",
 )
 flags.DEFINE_integer("seed", 20260328, "Top-level evaluation seed.")
+flags.DEFINE_string(
+    "return_mode",
+    dune_lib.EXPERT_RETURN_MODE,
+    "Dune terminal-return objective: final_vp, win_loss, or win_fast_vp.",
+)
 flags.DEFINE_float("uct_c", 5.0, "UCT exploration constant for ISMCTS bots.")
 flags.DEFINE_integer(
     "max_world_samples", 16, "Maximum hidden-state samples per ISMCTS decision."
@@ -497,7 +502,9 @@ def main(argv: list[str]) -> None:
         f"Expected exactly {dune_lib.DEFAULT_PLAYERS} bot specs, got {len(lineup)}."
     )
 
-  game = pyspiel.load_game(dune_lib.build_game_string())
+  game = pyspiel.load_game(
+      dune_lib.build_game_string(return_mode=FLAGS.return_mode)
+  )
   guided_device_name = resolve_guided_device_name()
   student_device_name = resolve_student_device_name()
   bot_labels = build_bot_labels(lineup)
@@ -603,6 +610,7 @@ def main(argv: list[str]) -> None:
   )
   summary = {
       "lineup": lineup,
+      "return_mode": FLAGS.return_mode,
       "games": total_games,
       "games_per_rotation": FLAGS.games_per_rotation,
       "concurrent_games": max_workers,
@@ -617,11 +625,16 @@ def main(argv: list[str]) -> None:
       "decisions_per_second": total_decisions / elapsed,
       "per_bot": {},
   }
+  average_return_key = {
+      "final_vp": "average_final_vp",
+      "win_loss": "average_win_loss_return",
+      "win_fast_vp": "average_lexicographic_return",
+  }.get(FLAGS.return_mode, "average_return")
   for label, stats in sorted(per_bot_stats.items()):
     games = max(int(stats["games"]), 1)
     bot_summary = {
         "games": games,
-        "average_final_vp": stats["return_sum"] / games,
+        average_return_key: stats["return_sum"] / games,
         "average_rank": stats["rank_sum"] / games,
         "first_place_rate": stats["first_place_share_sum"] / games,
     }

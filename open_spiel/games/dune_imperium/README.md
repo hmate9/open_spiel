@@ -8,7 +8,8 @@ What is included:
 - A registered `dune_imperium` OpenSpiel game for the base game with 3-4
   players.
 - Load-time leader selection through `leader_p0` ... `leader_p3`.
-- `final_vp` terminal returns by default, with optional `win_loss` returns.
+- `final_vp` terminal returns by default, with optional `win_loss` and
+  `win_fast_vp` returns.
 - A compact sampled-stochastic state machine covering setup, round start,
   agent turns, reveal turns, buying cards, conflict resolution, recall, and
   endgame scoring.
@@ -91,10 +92,10 @@ The checked-in Python examples target the fixed 3-player beginner trio:
 - `Glossu "The Beast" Rabban`
 - `Earl Memnon Thorvald`
 
-They use this exact game string:
+The expert self-play and evaluation scripts default to this exact game string:
 
 ```text
-dune_imperium(players=3,return_mode=final_vp,leader_p0=paul-atreides,leader_p1=glossu-the-beast-rabban,leader_p2=earl-memnon-thorvald)
+dune_imperium(players=3,return_mode=win_fast_vp,leader_p0=paul-atreides,leader_p1=glossu-the-beast-rabban,leader_p2=earl-memnon-thorvald)
 ```
 
 From the repo root:
@@ -116,8 +117,11 @@ generation because it is much faster than random-rollout leaves while keeping
 the dataset format unchanged. By default, self-play now writes
 `dataset_version=2` shards whose `target_value` is the root-player value
 estimate returned by the same ISMCTS search call that produced the policy
-target. Override that with `--value_target_strategy=terminal_return` if you
-need the legacy "realized final VP" supervision instead.
+target. The expert scripts now default to `--return_mode=win_fast_vp`, which
+implements the lexicographic objective `win > faster finish > final VP`.
+Override that with `--value_target_strategy=terminal_return` if you want
+realized terminal-return supervision for the selected return mode, or pass
+`--return_mode=final_vp` to recover legacy final-VP behavior.
 
 Use `--evaluator_type=rollout` to compare against the old random-rollout
 teacher, or `--evaluator_type=checkpoint --policy_checkpoint=/path/to.pt` to
@@ -213,10 +217,13 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --games_per_shard=100 \
   --max_simulations=512 \
   --max_world_samples=16 \
-  --guided_batch_size=8 \
+  --guided_search_mode=batched \
+  --guided_batch_size=24 \
+  --guided_batch_wait_us=200 \
   --guided_threads=1 \
+  --evaluator_cache_size=0 \
   --guided_cache_shards=16 \
-  --concurrent_games=12 \
+  --concurrent_games=24 \
   --guided_child_selection_policy=puct
 ```
 
@@ -225,22 +232,23 @@ checkpoint-guided self-play settings were:
 
 - `--guided_backend=cpp`
 - `--device=mps`
-- `--guided_batch_size=8`
+- `--guided_search_mode=batched`
+- `--guided_batch_size=24`
+- `--guided_batch_wait_us=200`
 - `--guided_threads=1`
+- `--evaluator_cache_size=0`
 - `--guided_cache_shards=16`
-- `--concurrent_games=12`
+- `--concurrent_games=24`
 - `--hidden_sizes=512,512,512` during training for subsequent checkpoints
 
 Against the runner's previous `guided_batch_size=4`, `guided_cache_shards=8`,
-`guided_concurrent_games=10` settings, the tuned `8/16/12` configuration
-improved measured `64`-simulation guided self-play throughput on this machine
-from about `86.9` to `143.7` decisions/s, roughly a `65%` gain, while
-`guided_threads=2` was consistently slower on MPS. That configuration ran
-materially faster than both the Python-guided path and the native single-game
-path because it kept one shared TorchScript evaluator fed by several in-flight
-searches without paying the old millisecond-scale batch wait penalty. On this
-machine, a `512x3` checkpoint also ran the later `64`-simulation guided
-self-play phase about `27%` faster than the older `1024x4` checkpoint shape.
+`guided_concurrent_games=10` settings, the tuned `24/200us/16/24` batched
+configuration improved measured `64`-simulation guided self-play throughput on
+this machine from about `0.77` to `1.80` games/s, or `161.6` to `382.5`
+decisions/s, while `guided_threads=2` was still slower on MPS. The current
+batched native path keeps one shared TorchScript evaluator fed by several
+in-flight searches and batches the guided root searches explicitly instead of
+depending on Python threads to line up evaluator requests.
 
 Export the best validation checkpoint directly as TorchScript during training:
 
@@ -314,8 +322,9 @@ One practical loop from the repo root is:
 The runner above builds `Release`, resumes from the latest completed round under
 `/tmp/dune_expert_iteration`, and keeps generating plus training new rounds
 until interrupted. The runner is now tuned for a single MPS-backed self-play
-process with native libtorch guidance, `guided_batch_size=8`,
-`guided_cache_shards=16`, and `guided_concurrent_games=12`, and
+process with native libtorch guidance, `guided_search_mode=batched`,
+`guided_batch_size=24`, `guided_batch_wait_us=200`,
+`guided_cache_shards=16`, and `guided_concurrent_games=24`, and
 `model_hidden_sizes=512,512,512`, while still pinning BLAS / OpenMP style
 thread counts to `1` for the Python stages.
 Each training round replays every completed round dataset by default so the
@@ -341,8 +350,10 @@ Common overrides:
 WORK_ROOT=/tmp/dune_iter BUILD_DIR=build-opt SELFPLAY_NUM_GAMES=2000 \
 SELFPLAY_WORKERS=1 BUILD_JOBS=12 OPEN_SPIEL_BUILD_WITH_LIBTORCH=ON \
 LIBTORCH_CMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_prefix_path)')" \
-SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_BATCH_SIZE=8 GUIDED_THREADS=1 \
-GUIDED_CACHE_SHARDS=16 GUIDED_CONCURRENT_GAMES=12 MODEL_HIDDEN_SIZES=512,512,512 \
+SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_SEARCH_MODE=batched GUIDED_BATCH_SIZE=24 \
+GUIDED_BATCH_WAIT_US=200 GUIDED_THREADS=1 GUIDED_EVALUATOR_CACHE_SIZE=0 \
+GUIDED_CACHE_SHARDS=16 GUIDED_CONCURRENT_GAMES=24 \
+MODEL_HIDDEN_SIZES=512,512,512 \
 EVAL_DEVICE=mps EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
 BOOTSTRAP_MAX_SIMULATIONS=512 \
 GUIDED_MAX_SIMULATIONS=64 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 \
@@ -353,6 +364,12 @@ EVAL_GAMES_PER_ROTATION=50 \
 
 If `SELFPLAY_WORKERS > 1` and you do not set `SELFPLAY_DEVICE`, the runner
 defaults self-play to `cpu` so those workers can scale across cores.
+`GUIDED_BATCH_WAIT_US` defaults to `200` on MPS and `100` elsewhere, and
+`GUIDED_EVALUATOR_CACHE_SIZE` lets you override the native evaluator cache size.
+The runner now defaults that cache to `0` for single-worker batched MPS
+self-play because the native search tree already memoizes expanded states and
+the extra evaluator cache reduced measured throughput on the development
+machine; other modes keep the old `4096` default.
 
 If you want the manual version instead, it is:
 
@@ -394,9 +411,12 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_i
   --games_per_shard=100 \
   --max_simulations=64 \
   --max_world_samples=16 \
-  --guided_batch_size=4 \
+  --guided_search_mode=batched \
+  --guided_batch_size=24 \
+  --guided_batch_wait_us=200 \
   --guided_threads=1 \
-  --concurrent_games=10 \
+  --guided_cache_shards=16 \
+  --concurrent_games=24 \
   --guided_child_selection_policy=puct
 ```
 

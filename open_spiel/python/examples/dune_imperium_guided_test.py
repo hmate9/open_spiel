@@ -138,6 +138,40 @@ class DuneGuidedTest(absltest.TestCase):
       cache_info = native_evaluator.cache_info()
       self.assertGreaterEqual(cache_info["hits"], 1)
 
+  def test_native_evaluator_batched_inference_matches_scalar_queries(self):
+    if not dune_lib.torchscript_guided_enabled():
+      self.skipTest("pyspiel was built without native TorchScript support.")
+    with tempfile.TemporaryDirectory() as tmp:
+      tmpdir = Path(tmp)
+      checkpoint_path, _ = _make_checkpoint(tmpdir)
+      torchscript_path = dune_lib.export_torchscript_checkpoint(checkpoint_path)
+      game = pyspiel.load_game(dune_lib.build_game_string())
+      native_evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device="cpu",
+          batch_size=8,
+          threads=0,
+          cache_size=128,
+          batch_wait_us=50,
+      )
+      states = _collect_decision_states(game, 5)
+      batched = native_evaluator.infer_batch(states)
+      self.assertLen(batched, len(states))
+      for state, (batched_policy, batched_values) in zip(states, batched, strict=True):
+        scalar_policy = dict(native_evaluator.prior(state))
+        scalar_values = native_evaluator.evaluate(state)
+        self.assertEqual(set(scalar_policy), {action for action, _ in batched_policy})
+        for action, probability in batched_policy:
+          self.assertAlmostEqual(
+              float(probability), float(scalar_policy[action]), places=5
+          )
+        np.testing.assert_allclose(
+            np.asarray(batched_values, dtype=np.float32),
+            np.asarray(scalar_values, dtype=np.float32),
+            atol=1e-5,
+        )
+
   def test_native_bot_matches_python_bot_policy(self):
     if not dune_lib.torchscript_guided_enabled():
       self.skipTest("pyspiel was built without native TorchScript support.")
@@ -229,6 +263,72 @@ class DuneGuidedTest(absltest.TestCase):
     )
     self.assertTrue(np.isfinite(root_value))
 
+  def test_batched_guided_search_matches_legacy_native_search(self):
+    if not dune_lib.torchscript_guided_enabled():
+      self.skipTest("pyspiel was built without native TorchScript support.")
+    with tempfile.TemporaryDirectory() as tmp:
+      tmpdir = Path(tmp)
+      checkpoint_path, _ = _make_checkpoint(tmpdir)
+      torchscript_path = dune_lib.export_torchscript_checkpoint(checkpoint_path)
+      game = pyspiel.load_game(dune_lib.build_game_string())
+      native_evaluator = dune_lib.create_native_guided_evaluator(
+          game=game,
+          torchscript_path=torchscript_path,
+          device="cpu",
+          batch_size=16,
+          threads=0,
+          cache_size=256,
+          batch_wait_us=50,
+      )
+      states = _collect_decision_states(game, 50)
+      seeds = [20260401 + index for index in range(len(states))]
+      batched_results = dune_lib.batched_native_guided_step_with_policy_value(
+          states=states,
+          evaluator=native_evaluator,
+          seeds=seeds,
+          uct_c=5.0,
+          max_simulations=32,
+          max_world_samples=4,
+          child_selection_policy="puct",
+      )
+      self.assertLen(batched_results, len(states))
+
+      top_action_matches = 0
+      total_variation_distances = []
+      for index, (state, seed, result) in enumerate(
+          zip(states, seeds, batched_results, strict=True)
+      ):
+        legacy_bot = dune_lib.create_native_guided_ismcts_bot(
+            evaluator=native_evaluator,
+            player_id=state.current_player(),
+            seed=seed,
+            uct_c=5.0,
+            max_simulations=32,
+            max_world_samples=4,
+            child_selection_policy="puct",
+        )
+        legacy_policy, legacy_action, legacy_value = legacy_bot.step_with_policy_value(
+            state
+        )
+        batched_policy, batched_action, batched_value, batched_value_count = result
+        self.assertEqual(batched_value_count, 32)
+        legacy_dense = dune_lib.sparse_policy_to_dense(
+            legacy_policy, game.num_distinct_actions()
+        )
+        batched_dense = dune_lib.sparse_policy_to_dense(
+            batched_policy, game.num_distinct_actions()
+        )
+        total_variation_distances.append(
+            float(np.abs(legacy_dense - batched_dense).sum() / 2.0)
+        )
+        if int(np.argmax(legacy_dense)) == int(np.argmax(batched_dense)):
+          top_action_matches += 1
+        self.assertIn(int(batched_action), state.legal_actions())
+        self.assertTrue(np.isfinite(float(batched_value)))
+        self.assertTrue(np.isfinite(float(legacy_value)))
+      self.assertGreaterEqual(top_action_matches, int(0.9 * len(states)))
+      self.assertLessEqual(max(total_variation_distances), 0.15)
+
   def test_bootstrap_selfplay_writes_search_root_value_targets(self):
     with tempfile.TemporaryDirectory() as tmp:
       tmpdir = Path(tmp)
@@ -256,6 +356,8 @@ class DuneGuidedTest(absltest.TestCase):
       )
       summary = json.loads(selfplay.stdout)
       metadata = json.loads((output_dir / "metadata.json").read_text())
+      self.assertEqual(summary["return_mode"], "win_fast_vp")
+      self.assertEqual(metadata["return_mode"], "win_fast_vp")
       self.assertEqual(summary["value_target_source"], "search_root")
       self.assertEqual(metadata["value_target_strategy_resolved"], "search_root")
 
@@ -398,6 +500,7 @@ class DuneGuidedTest(absltest.TestCase):
           text=True,
       )
       summary = json.loads(selfplay.stdout)
+      self.assertEqual(summary["return_mode"], "win_fast_vp")
       self.assertEqual(summary["guided_backend_resolved"], "cpp")
       self.assertEqual(summary["concurrent_games"], 2)
       self.assertEqual(summary["value_target_source"], "search_root")
@@ -423,8 +526,63 @@ class DuneGuidedTest(absltest.TestCase):
           text=True,
       )
       eval_summary = json.loads(evaluation.stdout)
+      self.assertEqual(eval_summary["return_mode"], "win_fast_vp")
       self.assertEqual(eval_summary["concurrent_games"], 2)
       self.assertFalse(eval_summary["collect_diagnostics"])
+
+  def test_batched_and_legacy_selfplay_preserve_dataset_schema(self):
+    if not dune_lib.torchscript_guided_enabled():
+      self.skipTest("pyspiel was built without native TorchScript support.")
+    with tempfile.TemporaryDirectory() as tmp:
+      tmpdir = Path(tmp)
+      checkpoint_path, _ = _make_checkpoint(tmpdir)
+      selfplay_path = Path(__file__).with_name("dune_imperium_ismcts_selfplay.py")
+      env = dict(os.environ)
+      env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
+
+      def run_selfplay(search_mode: str) -> tuple[dict[str, object], Path]:
+        output_dir = tmpdir / search_mode
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(selfplay_path),
+                f"--output_dir={output_dir}",
+                "--num_games=2",
+                "--games_per_shard=2",
+                "--max_simulations=8",
+                "--max_world_samples=4",
+                "--evaluator_type=checkpoint",
+                f"--policy_checkpoint={checkpoint_path}",
+                "--guided_backend=cpp",
+                f"--guided_search_mode={search_mode}",
+                "--concurrent_games=2",
+                "--device=cpu",
+                "--progress_seconds=0",
+            ],
+            check=True,
+            capture_output=True,
+            env=env,
+            text=True,
+        )
+        return json.loads(completed.stdout), output_dir
+
+      legacy_summary, legacy_output_dir = run_selfplay("legacy")
+      batched_summary, batched_output_dir = run_selfplay("batched")
+      self.assertEqual(legacy_summary["value_target_source"], "search_root")
+      self.assertEqual(batched_summary["value_target_source"], "search_root")
+      self.assertEqual(legacy_summary["guided_search_mode_resolved"], "legacy")
+      self.assertEqual(batched_summary["guided_search_mode_resolved"], "batched")
+
+      for output_dir in (legacy_output_dir, batched_output_dir):
+        shard_paths = sorted(output_dir.rglob("shard_*.npz"))
+        self.assertNotEmpty(shard_paths)
+        with np.load(shard_paths[0]) as shard:
+          self.assertEqual(int(shard["dataset_version"][0]), 2)
+          self.assertEqual(
+              str(np.asarray(shard["value_target_source"]).reshape(-1)[0]),
+              "search_root",
+          )
+          self.assertIn("game_id", shard)
 
   def test_search_root_selfplay_perf_regression_budget(self):
     if os.environ.get("DUNE_PERF_ACCEPTANCE") != "1":

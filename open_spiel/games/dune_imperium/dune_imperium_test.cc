@@ -82,6 +82,52 @@ void SetupAndSerializationSmokeTest() {
   SPIEL_CHECK_EQ(dune_state->ToString(), restored->ToString());
 }
 
+void WinFastVpReturnsRewardWinnerSpeedAndVpTest() {
+  std::shared_ptr<const Game> game = LoadGame(
+      "dune_imperium",
+      {{"return_mode", GameParameter(std::string("win_fast_vp"))}});
+  auto* dune_game = open_spiel::down_cast<const DuneImperiumGame*>(game.get());
+  SPIEL_CHECK_TRUE(dune_game->return_mode() == ReturnMode::kWinFastVp);
+  SPIEL_CHECK_FLOAT_EQ(dune_game->MaxUtility(), 111.0);
+
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  dune_state->phase_ = Phase::kTerminal;
+  dune_state->round_ = 8;
+  dune_state->players_[0].score = 11;
+  dune_state->players_[1].score = 10;
+  dune_state->players_[2].score = 8;
+
+  const std::vector<double> returns = state->Returns();
+  SPIEL_CHECK_FLOAT_EQ(returns[0], 103.1);
+  SPIEL_CHECK_FLOAT_EQ(returns[1], 1.0);
+  SPIEL_CHECK_FLOAT_EQ(returns[2], 0.8);
+}
+
+void WinFastVpReturnsRespectOfficialTiebreakersTest() {
+  std::shared_ptr<const Game> game = LoadGame(
+      "dune_imperium",
+      {{"return_mode", GameParameter(std::string("win_fast_vp"))}});
+  std::unique_ptr<State> state = game->NewInitialState();
+  state->ApplyAction(0);
+
+  auto* dune_state = open_spiel::down_cast<DuneImperiumState*>(state.get());
+  dune_state->phase_ = Phase::kTerminal;
+  dune_state->round_ = 9;
+  dune_state->players_[0].score = 10;
+  dune_state->players_[1].score = 10;
+  dune_state->players_[2].score = 7;
+  dune_state->players_[0].spice = 5;
+  dune_state->players_[1].spice = 4;
+
+  const std::vector<double> returns = state->Returns();
+  SPIEL_CHECK_FLOAT_EQ(returns[0], 102.0);
+  SPIEL_CHECK_FLOAT_EQ(returns[1], 1.0);
+  SPIEL_CHECK_FLOAT_EQ(returns[2], 0.7);
+}
+
 void HeuristicEvaluatorSmokeTest() {
   std::shared_ptr<const Game> game = LoadGame("dune_imperium");
   std::unique_ptr<State> state = game->NewInitialState();
@@ -652,6 +698,8 @@ void PaulTopDeckKnowledgeSurvivesResampleTest() {
 
 void BasicDuneImperiumTests() {
   SetupAndSerializationSmokeTest();
+  WinFastVpReturnsRewardWinnerSpeedAndVpTest();
+  WinFastVpReturnsRespectOfficialTiebreakersTest();
   HeuristicEvaluatorSmokeTest();
   DispatchEnvoyEnablesFactionSpacesTest();
   UrgentMissionRecallsAnAgentTest();
