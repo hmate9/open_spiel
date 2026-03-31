@@ -1078,6 +1078,7 @@ def main(argv: list[str]) -> None:
   torchscript_path = ""
   effective_concurrent_games = max(1, FLAGS.concurrent_games)
   resolved_guided_batch_wait_us = int(FLAGS.guided_batch_wait_us)
+  resolved_guided_threads = int(FLAGS.guided_threads)
   resolved_evaluator_cache_size = int(FLAGS.evaluator_cache_size)
   value_target_source = VALUE_TARGET_SOURCE_TERMINAL_RETURN
   if FLAGS.evaluator_type.strip().lower() == "checkpoint":
@@ -1098,16 +1099,6 @@ def main(argv: list[str]) -> None:
               device=torch.device("cpu"),
           )
       )
-      guided_evaluator = dune_lib.create_native_guided_evaluator(
-          game=game,
-          torchscript_path=torchscript_path,
-          device=str(guided_device),
-          batch_size=FLAGS.guided_batch_size,
-          threads=FLAGS.guided_threads,
-          cache_size=resolved_evaluator_cache_size,
-          cache_shards=FLAGS.guided_cache_shards,
-          batch_wait_us=resolved_guided_batch_wait_us,
-      )
     if effective_concurrent_games > 1 and guided_backend != "cpp":
       logging.warning(
           "--concurrent_games=%d requires the native guided backend; using 1.",
@@ -1126,6 +1117,49 @@ def main(argv: list[str]) -> None:
       guided_backend=guided_backend,
       concurrent_games=effective_concurrent_games,
   )
+  if (
+      FLAGS.evaluator_type.strip().lower() == "checkpoint"
+      and guided_backend == "cpp"
+      and guided_search_mode == "batched"
+      and guided_device is not None
+      and guided_device.type in ("cuda", "mps")
+      and resolved_evaluator_cache_size > 0
+  ):
+    logging.warning(
+        "Disabling native evaluator cache for batched guided search on %s; "
+        "--evaluator_cache_size=%d is currently unstable on this path.",
+        guided_device.type,
+        resolved_evaluator_cache_size,
+    )
+    resolved_evaluator_cache_size = 0
+  if (
+      FLAGS.evaluator_type.strip().lower() == "checkpoint"
+      and guided_backend == "cpp"
+      and guided_search_mode == "batched"
+      and guided_device is not None
+      and guided_device.type == "cuda"
+      and resolved_guided_threads > 0
+  ):
+    logging.warning(
+        "Disabling native evaluator worker threads for batched guided search "
+        "on cuda; --guided_threads=%d is currently unstable on this path.",
+        resolved_guided_threads,
+    )
+    resolved_guided_threads = 0
+  if (
+      FLAGS.evaluator_type.strip().lower() == "checkpoint"
+      and guided_backend == "cpp"
+  ):
+    guided_evaluator = dune_lib.create_native_guided_evaluator(
+        game=game,
+        torchscript_path=torchscript_path,
+        device=str(guided_device),
+        batch_size=FLAGS.guided_batch_size,
+        threads=resolved_guided_threads,
+        cache_size=resolved_evaluator_cache_size,
+        cache_shards=FLAGS.guided_cache_shards,
+        batch_wait_us=resolved_guided_batch_wait_us,
+    )
   value_target_source = resolve_value_target_source(
       evaluator_type=FLAGS.evaluator_type,
       guided_backend=guided_backend,
@@ -1160,6 +1194,7 @@ def main(argv: list[str]) -> None:
       "guided_child_selection_policy": FLAGS.guided_child_selection_policy,
       "guided_batch_size": FLAGS.guided_batch_size,
       "guided_batch_wait_us": resolved_guided_batch_wait_us,
+      "guided_threads": resolved_guided_threads,
       "guided_evaluator_cache_size": resolved_evaluator_cache_size,
       "concurrent_games": effective_concurrent_games,
       "dataset_version": DATASET_VERSION,
@@ -1208,7 +1243,7 @@ def main(argv: list[str]) -> None:
         guided_search_mode,
         FLAGS.guided_batch_size,
         resolved_guided_batch_wait_us,
-        FLAGS.guided_threads,
+        resolved_guided_threads,
         effective_concurrent_games,
         resolved_evaluator_cache_size,
         FLAGS.guided_cache_shards,

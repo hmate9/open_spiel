@@ -376,10 +376,13 @@ If `SELFPLAY_WORKERS > 1` and you do not set `SELFPLAY_DEVICE`, the runner
 defaults self-play to `cpu` so those workers can scale across cores.
 `GUIDED_BATCH_WAIT_US` defaults to `200` on MPS and `100` elsewhere, and
 `GUIDED_EVALUATOR_CACHE_SIZE` lets you override the native evaluator cache size.
-The runner now defaults that cache to `0` for single-worker batched MPS
-self-play because the native search tree already memoizes expanded states and
-the extra evaluator cache reduced measured throughput on the development
-machine; other modes keep the old `4096` default.
+The runner now defaults that cache to `0` for batched CUDA and MPS self-play
+because the native search tree already memoizes expanded states, the extra
+evaluator cache reduced measured throughput on the development machines, and
+the batched CUDA path is currently unstable when that cache is enabled; other
+modes keep the old `4096` default. Batched CUDA self-play also defaults
+`GUIDED_THREADS=0` because the background evaluator worker path is currently
+unstable there; MPS and CPU keep the old `1` thread default.
 
 If you want the manual version instead, it is:
 

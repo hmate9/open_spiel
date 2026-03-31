@@ -183,6 +183,22 @@ set (OPEN_SPIEL_CORE_FILES
   utils/usage_logging.cc
 )
 
+if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
+  # Prefer an explicit CMAKE_PREFIX_PATH or installed Torch package, but keep
+  # the vendored libtorch layout working when present. This must happen before
+  # third-party dependencies such as Abseil are added so every target uses the
+  # same libstdc++ ABI as Torch.
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
+  endif()
+  find_package(Torch REQUIRED)
+  # Keep the ABI and other required compile flags consistent across the entire
+  # build graph, not only the Torch-linked pybind targets.
+  if (TORCH_CXX_FLAGS)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
+  endif()
+endif()
+
 # We add the subdirectory here so open_spiel_core can #include absl.
 set(ABSL_PROPAGATE_CXX_STD ON)
 add_subdirectory (abseil-cpp)
@@ -201,6 +217,17 @@ endif()
 
 # Include pybind11_abseil and pybind11_json
 include_directories (pybind11_json/include)
+
+if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
+  # Some checkouts use the system or Python-installed Torch package directly
+  # and do not vendor an open_spiel/libtorch CMake subproject.
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/CMakeLists.txt")
+    add_subdirectory(libtorch)
+  endif()
+  include_directories(${TORCH_INCLUDE_DIRS})
+  # Use following to link your_target_executable with torch libraries:
+  # target_link_libraries(your_target_executable ${TORCH_LIBRARIES})
+endif()
 
 # Just the core without any of the games
 add_library(open_spiel_core OBJECT ${OPEN_SPIEL_CORE_FILES})
@@ -250,22 +277,6 @@ endif()
 if (OPEN_SPIEL_BUILD_WITH_LIBNOP)
   include_directories(libnop/libnop/include)
   add_subdirectory(libnop)
-endif()
-if (OPEN_SPIEL_BUILD_WITH_LIBTORCH)
-  # Prefer an explicit CMAKE_PREFIX_PATH or installed Torch package, but keep
-  # the vendored libtorch layout working when present.
-  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
-    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/libtorch")
-  endif()
-  find_package(Torch REQUIRED)
-  # Some checkouts use the system or Python-installed Torch package directly
-  # and do not vendor an open_spiel/libtorch CMake subproject.
-  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libtorch/CMakeLists.txt")
-    add_subdirectory(libtorch)
-  endif()
-  include_directories(${TORCH_INCLUDE_DIRS})
-  # Use following to link your_target_executable with torch libraries:
-  # target_link_libraries(your_target_executable ${TORCH_LIBRARIES})
 endif()
 if (OPEN_SPIEL_BUILD_WITH_GAMUT)
   set(OPEN_SPIEL_OBJECTS ${OPEN_SPIEL_OBJECTS} $<TARGET_OBJECTS:gamut>)

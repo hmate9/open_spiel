@@ -134,7 +134,10 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
                                      ? 200
                                      : 100);
     thread_count = batch_size > 1 ? std::max(0, threads) : 0;
-    const int model_copies = std::max(1, thread_count);
+    // The direct batched path shares the evaluator with the background
+    // single-state queue. Keep one extra module copy reserved for direct
+    // batch evaluation so CUDA inference never races on the same module.
+    const int model_copies = std::max(1, thread_count + 1);
     modules.reserve(model_copies);
     for (int i = 0; i < model_copies; ++i) {
       torch::jit::script::Module module = torch::jit::load(torchscript_path);
@@ -701,8 +704,9 @@ DuneImperiumTorchScriptEvaluator::EvaluatePriorBatch(
         impl_->batch_size_stats.Add(batch_inputs.size());
         impl_->batch_size_hist.Add(batch_inputs.size());
       }
-      batch_outputs = impl_->EvaluateBatchVector(impl_->modules[0], batch_inputs,
-                                                 &scratch);
+      batch_outputs =
+          impl_->EvaluateBatchVector(impl_->modules.back(), batch_inputs,
+                                     &scratch);
     }
     for (int batch_index = 0; batch_index < batch_outputs.size(); ++batch_index) {
       if (!impl_->cache.empty()) {
