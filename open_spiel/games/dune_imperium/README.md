@@ -286,6 +286,12 @@ PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_e
   --collect_diagnostics=false
 ```
 
+By default, the evaluation entrypoint makes search bots act deterministically
+from the root by using `--search_final_policy_type=max_visit_count`. That keeps
+`guided` and plain `ismcts` comparable to greedy `student` checkpoints. If you
+want the older stochastic visit-count sampling behavior, override it with
+`--search_final_policy_type=normalized_visit_count`.
+
 The detailed evaluation diagnostics are useful when you want per-bot field
 visit and VP-source breakdowns, but they serialize and parse the game state on
 every move. For throughput-focused eval runs, disable them with

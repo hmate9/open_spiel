@@ -141,6 +141,14 @@ flags.DEFINE_integer(
     "Number of evaluation games to keep in flight. Values above 1 are most "
     "useful when guided cpp bots share a native evaluator on one device.",
 )
+flags.DEFINE_enum(
+    "search_final_policy_type",
+    "max_visit_count",
+    ["normalized_visit_count", "max_visit_count", "max_value"],
+    "Final action selection rule for evaluation search bots. The default "
+    "uses the root max-visit action so guided and plain ISMCTS are compared "
+    "deterministically against greedy student checkpoints.",
+)
 flags.DEFINE_bool(
     "collect_diagnostics",
     True,
@@ -204,6 +212,7 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
           max_world_samples=FLAGS.max_world_samples,
           evaluator_type="rollout",
           rollout_count=FLAGS.rollout_count,
+          final_policy_type=FLAGS.search_final_policy_type,
       )
     return factory
   if spec.startswith("heuristic_ismcts:") or spec.startswith("ismcts:"):
@@ -218,6 +227,7 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
           max_world_samples=FLAGS.max_world_samples,
           evaluator_type="heuristic",
           rollout_count=FLAGS.rollout_count,
+          final_policy_type=FLAGS.search_final_policy_type,
       )
     return factory
   if spec.startswith("student:"):
@@ -260,6 +270,7 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
             max_simulations=max_simulations,
             max_world_samples=FLAGS.max_world_samples,
             child_selection_policy=FLAGS.guided_child_selection_policy,
+            final_policy_type=FLAGS.search_final_policy_type,
         )
       return factory
     model, metadata, _ = dune_lib.load_checkpoint(checkpoint_path, resolved_device)
@@ -276,6 +287,7 @@ def build_bot_factory(spec: str, device: str, game: pyspiel.Game):
           max_world_samples=FLAGS.max_world_samples,
           cache_size=FLAGS.evaluator_cache_size,
           child_selection_policy=FLAGS.guided_child_selection_policy,
+          final_policy_type=FLAGS.search_final_policy_type,
       )
     return factory
   raise ValueError(f"Unsupported bot spec: {spec}")
@@ -617,6 +629,7 @@ def main(argv: list[str]) -> None:
       "collect_diagnostics": FLAGS.collect_diagnostics,
       "guided_device": guided_device_name,
       "student_device": student_device_name,
+      "search_final_policy_type": FLAGS.search_final_policy_type,
       "decisions": total_decisions,
       "average_rounds_per_game": average_rounds_per_game,
       "median_rounds_per_game": median_rounds_per_game,

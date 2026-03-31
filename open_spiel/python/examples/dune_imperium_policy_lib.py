@@ -48,6 +48,12 @@ DEFAULT_RETURN_MODE = "final_vp"
 EXPERT_RETURN_MODE = "win_fast_vp"
 DEFAULT_NUM_ACTIONS = 4096
 SUPPORTED_GUIDED_BACKENDS = ("auto", "cpp", "python")
+SUPPORTED_ISMCTS_FINAL_POLICY_TYPES = (
+    "normalized_visit_count",
+    "normalized_visited_count",
+    "max_visit_count",
+    "max_value",
+)
 MODEL_ARCH = "dune_structured_transformer_v1"
 DATASET_VERSION = 3
 _DUNE_PERF_METRICS = (
@@ -166,6 +172,7 @@ def create_cpp_ismcts_bot(
     max_world_samples: int,
     evaluator_type: str = "heuristic",
     rollout_count: int = 1,
+    final_policy_type: str = "normalized_visit_count",
 ) -> pyspiel.Bot:
   """Builds a C++ ISMCTS bot using one of the supported Dune evaluators."""
   evaluator_mode = evaluator_type.strip().lower()
@@ -183,7 +190,7 @@ def create_cpp_ismcts_bot(
       uct_c,
       max_simulations,
       max_world_samples,
-      pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+      ismcts_final_policy_type_pyspiel(final_policy_type),
       False,
       False,
   )
@@ -1409,6 +1416,34 @@ def guided_child_selection_policy_pyspiel(policy_name: str):
   raise ValueError(f"Unsupported child_selection_policy={policy_name!r}.")
 
 
+def ismcts_final_policy_type_enum(policy_name: str):
+  policy = policy_name.strip().lower()
+  if policy in ("normalized_visit_count", "normalized_visited_count"):
+    return ismcts.ISMCTSFinalPolicyType.NORMALIZED_VISITED_COUNT
+  if policy == "max_visit_count":
+    return ismcts.ISMCTSFinalPolicyType.MAX_VISIT_COUNT
+  if policy == "max_value":
+    return ismcts.ISMCTSFinalPolicyType.MAX_VALUE
+  raise ValueError(
+      f"Unsupported final_policy_type={policy_name!r}; expected one of "
+      f"{', '.join(SUPPORTED_ISMCTS_FINAL_POLICY_TYPES)}."
+  )
+
+
+def ismcts_final_policy_type_pyspiel(policy_name: str):
+  policy = policy_name.strip().lower()
+  if policy in ("normalized_visit_count", "normalized_visited_count"):
+    return pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT
+  if policy == "max_visit_count":
+    return pyspiel.ISMCTSFinalPolicyType.MAX_VISIT_COUNT
+  if policy == "max_value":
+    return pyspiel.ISMCTSFinalPolicyType.MAX_VALUE
+  raise ValueError(
+      f"Unsupported final_policy_type={policy_name!r}; expected one of "
+      f"{', '.join(SUPPORTED_ISMCTS_FINAL_POLICY_TYPES)}."
+  )
+
+
 class GuidedISMCTSBot:
   """Small adapter that makes Python ISMCTS match the local bot protocol."""
 
@@ -1453,6 +1488,7 @@ def create_guided_ismcts_bot(
     max_world_samples: int,
     cache_size: int = 4096,
     child_selection_policy: str = "puct",
+    final_policy_type: str = "normalized_visit_count",
 ) -> GuidedISMCTSBot:
   """Builds a Python ISMCTS bot guided by a distilled policy/value net."""
   selection_policy = guided_child_selection_policy_enum(child_selection_policy)
@@ -1471,7 +1507,7 @@ def create_guided_ismcts_bot(
           max_simulations=max_simulations,
           max_world_samples=max_world_samples,
           random_state=np.random.RandomState(seed + player_id),
-          final_policy_type=ismcts.ISMCTSFinalPolicyType.NORMALIZED_VISITED_COUNT,
+          final_policy_type=ismcts_final_policy_type_enum(final_policy_type),
           use_observation_string=False,
           allow_inconsistent_action_sets=False,
           child_selection_policy=selection_policy,
@@ -1516,6 +1552,7 @@ def create_native_guided_ismcts_bot(
     max_simulations: int,
     max_world_samples: int,
     child_selection_policy: str = "puct",
+    final_policy_type: str = "normalized_visit_count",
 ) -> pyspiel.Bot:
   """Builds the native C++ ISMCTS bot backed by a shared TorchScript evaluator."""
   return pyspiel.make_dune_imperium_guided_ismcts_bot(
@@ -1524,7 +1561,7 @@ def create_native_guided_ismcts_bot(
       uct_c,
       max_simulations,
       max_world_samples,
-      pyspiel.ISMCTSFinalPolicyType.NORMALIZED_VISIT_COUNT,
+      ismcts_final_policy_type_pyspiel(final_policy_type),
       guided_child_selection_policy_pyspiel(child_selection_policy),
   )
 
