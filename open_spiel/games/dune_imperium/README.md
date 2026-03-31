@@ -292,6 +292,10 @@ from the root by using `--search_final_policy_type=max_visit_count`. That keeps
 want the older stochastic visit-count sampling behavior, override it with
 `--search_final_policy_type=normalized_visit_count`.
 
+For a systematic five-part failure-analysis workflow covering teacher
+strength, search budget, target semantics, action-space sparsity, and
+evaluation quality, see `open_spiel/games/dune_imperium/DIAGNOSIS.md`.
+
 The detailed evaluation diagnostics are useful when you want per-bot field
 visit and VP-source breakdowns, but they serialize and parse the game state on
 every move. For throughput-focused eval runs, disable them with
