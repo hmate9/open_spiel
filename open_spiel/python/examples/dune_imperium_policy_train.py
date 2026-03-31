@@ -12,13 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Train a distilled Dune: Imperium policy/value network from ISMCTS data."""
+"""Train a structured Dune: Imperium policy/value network from ISMCTS data."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import json
 from pathlib import Path
 import time
+from typing import Mapping
 
 from absl import app
 from absl import flags
@@ -31,7 +33,6 @@ from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
 
 FLAGS = flags.FLAGS
-VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY = "terminal_return_legacy"
 
 flags.DEFINE_string(
     "dataset_dir",
@@ -59,11 +60,11 @@ flags.DEFINE_integer("seed", 20260328, "Random seed for train/validation split."
 flags.DEFINE_string("device", "auto", "Training device: auto, cpu, cuda, or mps.")
 flags.DEFINE_integer("batch_size", 1024, "Mini-batch size.")
 flags.DEFINE_integer("epochs", 50, "Maximum number of training epochs.")
-flags.DEFINE_string(
-    "hidden_sizes",
-    "1024,1024,1024,1024",
-    "Comma-separated hidden layer sizes for the distilled policy net.",
-)
+flags.DEFINE_integer("model_d_model", 256, "Transformer width.")
+flags.DEFINE_integer("model_layers", 6, "Number of Transformer blocks.")
+flags.DEFINE_integer("model_heads", 8, "Number of attention heads.")
+flags.DEFINE_integer("model_ff_hidden", 1024, "Transformer FFN width.")
+flags.DEFINE_float("model_dropout", 0.0, "Transformer dropout.")
 flags.DEFINE_float("learning_rate", 3e-4, "AdamW learning rate.")
 flags.DEFINE_float("weight_decay", 1e-4, "AdamW weight decay.")
 flags.DEFINE_float("value_weight", 0.25, "Multiplier for the value loss.")
@@ -122,17 +123,24 @@ def _shard_dataset_version(shard) -> int:
 
 def _shard_value_target_source(shard) -> str:
   if "value_target_source" not in shard.files:
-    return VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY
+    return "terminal_return_legacy"
   return str(np.asarray(shard["value_target_source"]).reshape(-1)[0])
 
 
-def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
+def _feature_dtype(key: str):
+  if key in dune_lib.FLOAT_FEATURE_KEYS:
+    return np.float32
+  if key in dune_lib.MASK_FEATURE_KEYS:
+    return np.uint8
+  return np.int32
+
+
+def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray | int | str]:
+  """Loads structured dataset shards and rejects legacy versions."""
   if not dataset_dirs:
     raise ValueError("Expected at least one dataset directory.")
 
-  observation = []
-  legal_mask = []
-  target_policy = []
+  features = {key: [] for key in dune_lib.FEATURE_KEYS}
   policy_actions = []
   policy_probs = []
   policy_lengths = []
@@ -145,9 +153,7 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
   action_taken = []
   returns = []
   num_actions = None
-  observation_size = None
-  policy_format = None
-  dataset_version = 1
+  dataset_version = None
   value_target_source = None
   namespace_ids: dict[tuple[int, str], int] = {}
 
@@ -163,8 +169,20 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
       namespace_id = namespace_ids.setdefault(namespace_key, len(namespace_ids))
       with np.load(shard_path) as shard:
         shard_dataset_version = _shard_dataset_version(shard)
+        if shard_dataset_version != dune_lib.DATASET_VERSION:
+          raise ValueError(
+              "Structured training only supports dataset_version=3. "
+              f"Found version {shard_dataset_version} in {shard_path}."
+          )
+        if dataset_version is None:
+          dataset_version = shard_dataset_version
+        elif shard_dataset_version != dataset_version:
+          raise ValueError(
+              f"Mixed dataset versions across shards: expected {dataset_version}, "
+              f"got {shard_dataset_version} in {shard_path}."
+          )
+
         shard_value_target_source = _shard_value_target_source(shard)
-        dataset_version = max(dataset_version, shard_dataset_version)
         if value_target_source is None:
           value_target_source = shard_value_target_source
         elif shard_value_target_source != value_target_source:
@@ -173,39 +191,22 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
               f"{value_target_source}, got {shard_value_target_source} in "
               f"{shard_path}."
           )
-        observation.append(shard["observation"].astype(np.float32, copy=False))
-        shard_policy_format = (
-            "sparse" if "policy_actions" in shard.files else "dense"
-        )
-        if policy_format is None:
-          policy_format = shard_policy_format
-        elif shard_policy_format != policy_format:
-          raise ValueError(
-              f"Mixed shard policy formats in {dataset_dir}: expected "
-              f"{policy_format}, got {shard_policy_format} in {shard_path}."
-          )
-        if shard_policy_format == "sparse":
-          policy_actions.append(
-              shard["policy_actions"].astype(np.int16, copy=False)
-          )
-          policy_probs.append(
-              shard["policy_probs"].astype(np.float32, copy=False)
-          )
-          policy_lengths.append(
-              shard["policy_lengths"].astype(np.int16, copy=False)
-          )
-        else:
-          legal_mask.append(shard["legal_mask"].astype(np.bool_, copy=False))
-          target_policy.append(
-              shard["target_policy"].astype(np.float32, copy=False)
-          )
+
+        for key in dune_lib.FEATURE_KEYS:
+          if key not in shard.files:
+            raise ValueError(
+                f"Structured shard {shard_path} is missing required feature {key!r}."
+            )
+          features[key].append(shard[key].astype(_feature_dtype(key), copy=False))
+
+        policy_actions.append(shard["policy_actions"].astype(np.int16, copy=False))
+        policy_probs.append(shard["policy_probs"].astype(np.float32, copy=False))
+        policy_lengths.append(shard["policy_lengths"].astype(np.int16, copy=False))
         target_value.append(shard["target_value"].astype(np.float32, copy=False))
         player.append(shard["player"].astype(np.int16, copy=False))
         ply.append(shard["ply"].astype(np.int16, copy=False))
         shard_game_ids = shard["game_id"].astype(np.int32, copy=False)
         game_id.append(shard_game_ids)
-        # The namespace keeps rounds distinct when replay loads several datasets
-        # whose per-round game_id ranges all start from zero.
         split_group.append(
             (np.int64(namespace_id) << 32)
             | (shard_game_ids.astype(np.int64, copy=False) & np.int64(0xFFFFFFFF))
@@ -214,18 +215,34 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
         action_taken.append(shard["action_taken"].astype(np.int16, copy=False))
         returns.append(shard["returns"].astype(np.float32, copy=False))
         shard_num_actions = int(shard["num_actions"][0])
-        shard_observation_size = int(shard["observation_size"][0])
         if num_actions is None:
           num_actions = shard_num_actions
-          observation_size = shard_observation_size
-        if (
-            shard_num_actions != num_actions
-            or shard_observation_size != observation_size
-        ):
+        elif shard_num_actions != num_actions:
           raise ValueError(f"Incompatible shard metadata in {shard_path}.")
 
-  result = {
-      "observation": np.concatenate(observation, axis=0),
+  result: dict[str, np.ndarray | int | str] = {
+      key: np.concatenate(values, axis=0) for key, values in features.items()
+  }
+  max_policy_width = max(actions.shape[1] for actions in policy_actions)
+  padded_actions = []
+  padded_probs = []
+  for actions, probs in zip(policy_actions, policy_probs, strict=True):
+    if actions.shape[1] == max_policy_width:
+      padded_actions.append(actions)
+      padded_probs.append(probs)
+      continue
+    pad_width = max_policy_width - actions.shape[1]
+    padded_actions.append(
+      np.pad(actions, ((0, 0), (0, pad_width)), constant_values=0)
+    )
+    padded_probs.append(
+        np.pad(probs, ((0, 0), (0, pad_width)), constant_values=0.0)
+    )
+
+  result.update({
+      "policy_actions": np.concatenate(padded_actions, axis=0),
+      "policy_probs": np.concatenate(padded_probs, axis=0),
+      "policy_lengths": np.concatenate(policy_lengths, axis=0),
       "target_value": np.concatenate(target_value, axis=0),
       "player": np.concatenate(player, axis=0),
       "ply": np.concatenate(ply, axis=0),
@@ -234,36 +251,11 @@ def load_shards(dataset_dirs: list[Path]) -> dict[str, np.ndarray]:
       "seat": np.concatenate(seat, axis=0),
       "action_taken": np.concatenate(action_taken, axis=0),
       "returns": np.concatenate(returns, axis=0),
-      "dataset_version": int(dataset_version),
+      "dataset_version": int(dataset_version or dune_lib.DATASET_VERSION),
       "num_actions": np.asarray([num_actions], dtype=np.int32),
-      "observation_size": np.asarray([observation_size], dtype=np.int32),
-      "policy_format": policy_format or "dense",
-      "value_target_source": (
-          value_target_source or VALUE_TARGET_SOURCE_TERMINAL_RETURN_LEGACY
-      ),
-  }
-  if result["policy_format"] == "sparse":
-    max_policy_width = max(actions.shape[1] for actions in policy_actions)
-    padded_actions = []
-    padded_probs = []
-    for actions, probs in zip(policy_actions, policy_probs, strict=True):
-      if actions.shape[1] == max_policy_width:
-        padded_actions.append(actions)
-        padded_probs.append(probs)
-        continue
-      pad_width = max_policy_width - actions.shape[1]
-      padded_actions.append(
-          np.pad(actions, ((0, 0), (0, pad_width)), constant_values=0)
-      )
-      padded_probs.append(
-          np.pad(probs, ((0, 0), (0, pad_width)), constant_values=0.0)
-      )
-    result["policy_actions"] = np.concatenate(padded_actions, axis=0)
-    result["policy_probs"] = np.concatenate(padded_probs, axis=0)
-    result["policy_lengths"] = np.concatenate(policy_lengths, axis=0)
-  else:
-    result["legal_mask"] = np.concatenate(legal_mask, axis=0)
-    result["target_policy"] = np.concatenate(target_policy, axis=0)
+      "policy_format": "sparse",
+      "value_target_source": value_target_source or "terminal_return_legacy",
+  })
   return result
 
 
@@ -316,7 +308,6 @@ def _group_train_val_split_indices(
     groups_remaining = total_groups - order_index
     if train_group_positions and train_examples >= target_train_examples:
       break
-    # Always leave at least one full game for validation.
     if groups_remaining == 1 and train_group_positions:
       break
     train_group_positions.append(int(group_position))
@@ -343,27 +334,62 @@ def _group_train_val_split_indices(
   )
 
 
-def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
-  del device  # Data is moved to the device per batch to keep host RAM simple.
-  rng = np.random.default_rng(FLAGS.seed)
-  policy_format = str(dataset.get("policy_format", "dense"))
-  total_examples = dataset["observation"].shape[0]
-  split_groups = dataset["split_group"]
-  if FLAGS.max_samples > 0 and total_examples > FLAGS.max_samples:
-    selected = _select_examples_by_group_limit(
-        split_groups, FLAGS.max_samples, rng
+class StructuredExampleDataset(data.Dataset):
+  """Map-style dataset that yields dict batches with structured features."""
+
+  def __init__(
+      self,
+      dataset_dict: dict[str, np.ndarray | int | str],
+      indices: np.ndarray,
+      value_mean: float,
+      value_std: float,
+  ):
+    self._dataset = dataset_dict
+    self._indices = np.asarray(indices, dtype=np.int64)
+    self._value_mean = float(value_mean)
+    self._value_std = float(value_std)
+
+  def __len__(self) -> int:
+    return int(self._indices.size)
+
+  def __getitem__(self, index: int) -> dict[str, np.ndarray]:
+    source_index = int(self._indices[index])
+    item = {
+        key: np.asarray(self._dataset[key][source_index])
+        for key in dune_lib.FEATURE_KEYS
+    }
+    item["policy_actions"] = np.asarray(self._dataset["policy_actions"][source_index])
+    item["policy_probs"] = np.asarray(self._dataset["policy_probs"][source_index])
+    item["policy_lengths"] = np.asarray(self._dataset["policy_lengths"][source_index])
+    item["target_value"] = np.asarray(
+        (self._dataset["target_value"][source_index] - self._value_mean)
+        / self._value_std,
+        dtype=np.float32,
     )
+    return item
+
+
+def build_dataloaders(dataset: dict[str, np.ndarray | int | str], device: torch.device):
+  del device  # Data is moved to the device per batch to keep host RAM simple.
+  seed = FLAGS["seed"].value
+  max_samples = FLAGS["max_samples"].value
+  train_fraction = FLAGS["train_fraction"].value
+  batch_size = FLAGS["batch_size"].value
+  rng = np.random.default_rng(seed)
+  total_examples = dataset["global_scalars"].shape[0]
+  split_groups = dataset["split_group"]
+  if max_samples > 0 and total_examples > max_samples:
+    selected = _select_examples_by_group_limit(split_groups, max_samples, rng)
     for key, value in list(dataset.items()):
       if key in {
           "dataset_version",
           "num_actions",
-          "observation_size",
           "policy_format",
           "value_target_source",
       }:
         continue
       dataset[key] = value[selected]
-    total_examples = dataset["observation"].shape[0]
+    total_examples = dataset["global_scalars"].shape[0]
     split_groups = dataset["split_group"]
 
   (
@@ -372,7 +398,7 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
       total_groups,
       train_group_count,
       val_group_count,
-  ) = _group_train_val_split_indices(split_groups, FLAGS.train_fraction, rng)
+  ) = _group_train_val_split_indices(split_groups, train_fraction, rng)
 
   train_values = dataset["target_value"][train_indices]
   value_mean = float(train_values.mean())
@@ -380,35 +406,15 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
   if value_std < 1e-6:
     value_std = 1.0
 
-  def tensorize(indices: np.ndarray) -> data.TensorDataset:
-    observations = torch.from_numpy(dataset["observation"][indices])
-    target_values = torch.from_numpy(
-        (dataset["target_value"][indices] - value_mean) / value_std
-    )
-    if policy_format == "sparse":
-      return data.TensorDataset(
-          observations,
-          torch.from_numpy(dataset["policy_actions"][indices]),
-          torch.from_numpy(dataset["policy_probs"][indices]),
-          torch.from_numpy(dataset["policy_lengths"][indices]),
-          target_values,
-      )
-    return data.TensorDataset(
-        observations,
-        torch.from_numpy(dataset["legal_mask"][indices]),
-        torch.from_numpy(dataset["target_policy"][indices]),
-        target_values,
-    )
-
   train_loader = data.DataLoader(
-      tensorize(train_indices),
-      batch_size=FLAGS.batch_size,
+      StructuredExampleDataset(dataset, train_indices, value_mean, value_std),
+      batch_size=batch_size,
       shuffle=True,
       drop_last=False,
   )
   val_loader = data.DataLoader(
-      tensorize(val_indices),
-      batch_size=FLAGS.batch_size,
+      StructuredExampleDataset(dataset, val_indices, value_mean, value_std),
+      batch_size=batch_size,
       shuffle=False,
       drop_last=False,
   )
@@ -419,29 +425,10 @@ def build_dataloaders(dataset: dict[str, np.ndarray], device: torch.device):
       "val_examples": int(val_indices.size),
       "train_games": train_group_count,
       "val_games": val_group_count,
-      "policy_format": policy_format,
+      "policy_format": "sparse",
       "value_target_source": str(dataset["value_target_source"]),
   }
-  return (
-      train_loader,
-      val_loader,
-      value_mean,
-      value_std,
-      split_stats,
-  )
-
-
-def dense_policy_loss(
-    logits: torch.Tensor,
-    legal_masks: torch.Tensor,
-    target_policies: torch.Tensor,
-) -> torch.Tensor:
-  masked_logits = dune_lib.apply_legal_mask(logits, legal_masks)
-  normalized_targets = target_policies / target_policies.sum(
-      dim=-1, keepdim=True
-  ).clamp_min(1e-8)
-  log_probs = torch.log_softmax(masked_logits, dim=-1)
-  return -(normalized_targets * log_probs).sum(dim=-1).mean()
+  return train_loader, val_loader, value_mean, value_std, split_stats
 
 
 def sparse_policy_loss(
@@ -469,50 +456,60 @@ def sparse_policy_loss(
   ).mean()
 
 
+def _run_model_batch(
+    model: dune_lib.DuneStructuredPolicyNet,
+    batch: Mapping[str, torch.Tensor | np.ndarray],
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor]:
+  model_inputs = dune_lib.feature_batch_to_torch_inputs(batch, device)
+  return model(*model_inputs)
+
+
 def evaluate_epoch(
-    model: dune_lib.DunePolicyNet,
+    model: dune_lib.DuneStructuredPolicyNet,
     loader: data.DataLoader,
     device: torch.device,
-    policy_format: str,
+    epoch: int,
 ) -> tuple[float, float, float]:
   total_policy_loss = 0.0
   total_value_loss = 0.0
   total_examples = 0
+  total_batches = len(loader)
   model.eval()
   with torch.inference_mode():
-    if policy_format == "sparse":
-      for observations, policy_actions, policy_probs, policy_lengths, target_values in loader:
-        observations = observations.to(device)
-        policy_actions = policy_actions.to(device)
-        policy_probs = policy_probs.to(device)
-        policy_lengths = policy_lengths.to(device)
-        target_values = target_values.to(device)
+    for batch_index, batch in enumerate(loader, start=1):
+      logits, values = _run_model_batch(model, batch, device)
+      policy_loss = sparse_policy_loss(
+          logits,
+          batch["policy_actions"].to(device),
+          batch["policy_probs"].to(device),
+          batch["policy_lengths"].to(device),
+      )
+      target_values = batch["target_value"].to(device)
+      value_loss = torch.mean((values - target_values) ** 2)
 
-        logits, values = model(observations)
-        policy_loss = sparse_policy_loss(
-            logits, policy_actions, policy_probs, policy_lengths
-        )
-        value_loss = torch.mean((values - target_values) ** 2)
-
-        batch_size = observations.shape[0]
-        total_examples += batch_size
-        total_policy_loss += float(policy_loss) * batch_size
-        total_value_loss += float(value_loss) * batch_size
-    else:
-      for observations, legal_masks, target_policies, target_values in loader:
-        observations = observations.to(device)
-        legal_masks = legal_masks.to(device)
-        target_policies = target_policies.to(device)
-        target_values = target_values.to(device)
-
-        logits, values = model(observations)
-        policy_loss = dense_policy_loss(logits, legal_masks, target_policies)
-        value_loss = torch.mean((values - target_values) ** 2)
-
-        batch_size = observations.shape[0]
-        total_examples += batch_size
-        total_policy_loss += float(policy_loss) * batch_size
-        total_value_loss += float(value_loss) * batch_size
+      batch_size = target_values.shape[0]
+      total_examples += batch_size
+      total_policy_loss += float(policy_loss) * batch_size
+      total_value_loss += float(value_loss) * batch_size
+      average_policy_loss = total_policy_loss / max(total_examples, 1)
+      average_value_loss = total_value_loss / max(total_examples, 1)
+      average_total_loss = (
+          average_policy_loss + FLAGS.value_weight * average_value_loss
+      )
+      logging.info(
+          "Epoch %d val_batch=%d/%d batch_examples=%d "
+          "batch_total=%.5f batch_policy=%.5f batch_value=%.5f "
+          "running_total=%.5f",
+          epoch,
+          batch_index,
+          total_batches,
+          batch_size,
+          float(policy_loss) + FLAGS.value_weight * float(value_loss),
+          float(policy_loss),
+          float(value_loss),
+          average_total_loss,
+      )
 
   average_policy_loss = total_policy_loss / max(total_examples, 1)
   average_value_loss = total_value_loss / max(total_examples, 1)
@@ -528,25 +525,22 @@ def main(argv: list[str]) -> None:
   output_path.parent.mkdir(parents=True, exist_ok=True)
 
   dataset = load_shards(dataset_dirs)
-  observation_size = int(dataset["observation_size"][0])
   num_actions = int(dataset["num_actions"][0])
-  hidden_sizes = dune_lib.parse_hidden_sizes(FLAGS.hidden_sizes)
-  (
-      train_loader,
-      val_loader,
-      value_mean,
-      value_std,
-      split_stats,
-  ) = build_dataloaders(dataset, device)
-  policy_format = str(split_stats["policy_format"])
+  model_config = dune_lib.default_model_config(
+      num_actions=num_actions,
+      d_model=FLAGS.model_d_model,
+      num_layers=FLAGS.model_layers,
+      num_heads=FLAGS.model_heads,
+      ff_hidden=FLAGS.model_ff_hidden,
+      dropout=FLAGS.model_dropout,
+  )
+  train_loader, val_loader, value_mean, value_std, split_stats = build_dataloaders(
+      dataset, device
+  )
   value_target_source = str(split_stats["value_target_source"])
 
   torch.manual_seed(FLAGS.seed)
-  model = dune_lib.DunePolicyNet(
-      observation_size=observation_size,
-      num_actions=num_actions,
-      hidden_sizes=hidden_sizes,
-  ).to(device)
+  model = dune_lib.create_model(model_config).to(device)
   optimizer = torch.optim.AdamW(
       model.parameters(),
       lr=FLAGS.learning_rate,
@@ -562,7 +556,7 @@ def main(argv: list[str]) -> None:
   logging.info(
       "Loaded %d examples from %d dataset root(s) spanning %d games; "
       "train_examples=%d val_examples=%d train_games=%d val_games=%d "
-      "observation_size=%d num_actions=%d parameters=%d",
+      "num_actions=%d parameters=%d",
       int(split_stats["examples"]),
       len(dataset_dirs),
       int(split_stats["games"]),
@@ -570,7 +564,6 @@ def main(argv: list[str]) -> None:
       int(split_stats["val_examples"]),
       int(split_stats["train_games"]),
       int(split_stats["val_games"]),
-      observation_size,
       num_actions,
       dune_lib.count_parameters(model),
   )
@@ -580,66 +573,59 @@ def main(argv: list[str]) -> None:
     epoch_policy_loss = 0.0
     epoch_value_loss = 0.0
     epoch_examples = 0
+    total_train_batches = len(train_loader)
 
-    if policy_format == "sparse":
-      for observations, policy_actions, policy_probs, policy_lengths, target_values in train_loader:
-        observations = observations.to(device)
-        policy_actions = policy_actions.to(device)
-        policy_probs = policy_probs.to(device)
-        policy_lengths = policy_lengths.to(device)
-        target_values = target_values.to(device)
+    for batch_index, batch in enumerate(train_loader, start=1):
+      lr_scale = dune_lib.cosine_decay_multiplier(global_step, total_steps)
+      for param_group in optimizer.param_groups:
+        param_group["lr"] = FLAGS.learning_rate * lr_scale
 
-        lr_scale = dune_lib.cosine_decay_multiplier(global_step, total_steps)
-        for param_group in optimizer.param_groups:
-          param_group["lr"] = FLAGS.learning_rate * lr_scale
+      logits, values = _run_model_batch(model, batch, device)
+      policy_loss = sparse_policy_loss(
+          logits,
+          batch["policy_actions"].to(device),
+          batch["policy_probs"].to(device),
+          batch["policy_lengths"].to(device),
+      )
+      target_values = batch["target_value"].to(device)
+      value_loss = torch.mean((values - target_values) ** 2)
+      loss = policy_loss + FLAGS.value_weight * value_loss
 
-        logits, values = model(observations)
-        policy_loss = sparse_policy_loss(
-            logits, policy_actions, policy_probs, policy_lengths
-        )
-        value_loss = torch.mean((values - target_values) ** 2)
-        loss = policy_loss + FLAGS.value_weight * value_loss
+      optimizer.zero_grad(set_to_none=True)
+      loss.backward()
+      optimizer.step()
 
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
-
-        batch_size = observations.shape[0]
-        epoch_examples += batch_size
-        epoch_policy_loss += float(policy_loss.detach()) * batch_size
-        epoch_value_loss += float(value_loss.detach()) * batch_size
-        global_step += 1
-    else:
-      for observations, legal_masks, target_policies, target_values in train_loader:
-        observations = observations.to(device)
-        legal_masks = legal_masks.to(device)
-        target_policies = target_policies.to(device)
-        target_values = target_values.to(device)
-
-        lr_scale = dune_lib.cosine_decay_multiplier(global_step, total_steps)
-        for param_group in optimizer.param_groups:
-          param_group["lr"] = FLAGS.learning_rate * lr_scale
-
-        logits, values = model(observations)
-        policy_loss = dense_policy_loss(logits, legal_masks, target_policies)
-        value_loss = torch.mean((values - target_values) ** 2)
-        loss = policy_loss + FLAGS.value_weight * value_loss
-
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
-
-        batch_size = observations.shape[0]
-        epoch_examples += batch_size
-        epoch_policy_loss += float(policy_loss.detach()) * batch_size
-        epoch_value_loss += float(value_loss.detach()) * batch_size
-        global_step += 1
+      batch_size = target_values.shape[0]
+      epoch_examples += batch_size
+      epoch_policy_loss += float(policy_loss.detach()) * batch_size
+      epoch_value_loss += float(value_loss.detach()) * batch_size
+      global_step += 1
+      running_policy_loss = epoch_policy_loss / max(epoch_examples, 1)
+      running_value_loss = epoch_value_loss / max(epoch_examples, 1)
+      running_total_loss = (
+          running_policy_loss + FLAGS.value_weight * running_value_loss
+      )
+      logging.info(
+          "Epoch %d train_batch=%d/%d global_step=%d batch_examples=%d "
+          "lr=%.7f batch_total=%.5f batch_policy=%.5f batch_value=%.5f "
+          "running_total=%.5f",
+          epoch,
+          batch_index,
+          total_train_batches,
+          global_step,
+          batch_size,
+          FLAGS.learning_rate * lr_scale,
+          float(loss.detach()),
+          float(policy_loss.detach()),
+          float(value_loss.detach()),
+          running_total_loss,
+      )
 
     train_policy_loss = epoch_policy_loss / max(epoch_examples, 1)
     train_value_loss = epoch_value_loss / max(epoch_examples, 1)
     train_total_loss = train_policy_loss + FLAGS.value_weight * train_value_loss
     val_total_loss, val_policy_loss, val_value_loss = evaluate_epoch(
-        model, val_loader, device, policy_format
+        model, val_loader, device, epoch
     )
 
     logging.info(
@@ -682,10 +668,11 @@ def main(argv: list[str]) -> None:
       "torchscript_output_path": "",
       "examples": int(split_stats["examples"]),
       "games": int(split_stats["games"]),
-      "hidden_sizes": list(hidden_sizes),
+      "model_arch": dune_lib.MODEL_ARCH,
+      "model_config": asdict(model_config),
       "parameter_count": dune_lib.count_parameters(model),
       "dataset_version": int(dataset["dataset_version"]),
-      "policy_format": policy_format,
+      "policy_format": "sparse",
       "value_target_source": value_target_source,
       "best_epoch": best_epoch,
       "best_val_loss": best_val_loss,

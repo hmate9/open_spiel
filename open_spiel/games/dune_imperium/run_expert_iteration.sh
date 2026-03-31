@@ -44,7 +44,11 @@ set -euo pipefail
 #   GUIDED_CHILD_SELECTION_POLICY=puct
 #   BATCH_SIZE=1024
 #   EPOCHS=50
-#   MODEL_HIDDEN_SIZES=512,512,512
+#   MODEL_D_MODEL=256
+#   MODEL_LAYERS=6
+#   MODEL_HEADS=8
+#   MODEL_FF_HIDDEN=1024
+#   MODEL_DROPOUT=0.0
 #   DEVICE=mps
 #   SELFPLAY_DEVICE=mps
 #   EVAL_DEVICE=mps
@@ -622,7 +626,11 @@ run_round() {
       --torchscript_output_path="${torchscript_path}" \
       --batch_size="${BATCH_SIZE}" \
       --epochs="${EPOCHS}" \
-      --hidden_sizes="${MODEL_HIDDEN_SIZES}" \
+      --model_d_model="${MODEL_D_MODEL}" \
+      --model_layers="${MODEL_LAYERS}" \
+      --model_heads="${MODEL_HEADS}" \
+      --model_ff_hidden="${MODEL_FF_HIDDEN}" \
+      --model_dropout="${MODEL_DROPOUT}" \
       --device="${TRAIN_DEVICE}" \
       --seed="${round_seed}" \
       2>&1 | tee "${round_dir}/train.log"
@@ -726,7 +734,11 @@ fi
 ROLLOUT_COUNT="${ROLLOUT_COUNT:-1}"
 BATCH_SIZE="${BATCH_SIZE:-1024}"
 EPOCHS="${EPOCHS:-50}"
-MODEL_HIDDEN_SIZES="${MODEL_HIDDEN_SIZES:-512,512,512}"
+MODEL_D_MODEL="${MODEL_D_MODEL:-256}"
+MODEL_LAYERS="${MODEL_LAYERS:-6}"
+MODEL_HEADS="${MODEL_HEADS:-8}"
+MODEL_FF_HIDDEN="${MODEL_FF_HIDDEN:-1024}"
+MODEL_DROPOUT="${MODEL_DROPOUT:-0.0}"
 SEED_BASE="${SEED_BASE:-20260328}"
 if [[ -n "${BUILD_JOBS:-}" ]]; then
   BUILD_JOBS="${BUILD_JOBS}"

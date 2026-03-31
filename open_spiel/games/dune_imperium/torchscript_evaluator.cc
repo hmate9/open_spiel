@@ -70,11 +70,21 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     CacheKey key;
     int current_player;
     std::vector<Action> legal_actions;
-    std::vector<float> observations;
+    std::vector<DuneStructuredFeatures> features;
   };
 
   struct BatchScratch {
-    std::vector<float> flat_observations;
+    std::vector<float> global_scalars;
+    std::vector<int64_t> global_categories;
+    std::vector<float> player_scalars;
+    std::vector<int64_t> player_categories;
+    std::vector<float> board_counts;
+    std::vector<int64_t> row_cards;
+    std::vector<int64_t> self_cards;
+    std::vector<uint8_t> self_card_mask;
+    std::vector<int64_t> public_cards;
+    std::vector<uint8_t> public_card_mask;
+    std::vector<int64_t> private_info;
     std::vector<int64_t> policy_rows;
     std::vector<int64_t> legal_action_lengths;
     std::vector<int64_t> padded_legal_actions;
@@ -103,12 +113,10 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
        int cache_shards, int batch_wait_us)
       : game(game),
         num_players(game.NumPlayers()),
-        observation_size(game.ObservationTensorShape()[0]),
         batch_size(std::max(1, batch_size)),
         queue(std::max(4, std::max(1, batch_size) * std::max(1, threads) * 4)),
         batch_size_hist(std::max(2, batch_size + 1)) {
     SPIEL_CHECK_GE(num_players, 2);
-    SPIEL_CHECK_GT(observation_size, 0);
     const int effective_cache_size = std::max(0, cache_size);
     if (effective_cache_size > 0) {
       cache_shards = std::max(1, cache_shards);
@@ -185,12 +193,9 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     inputs.key = KeyForState(*dune_state);
     inputs.current_player = state.CurrentPlayer();
     inputs.legal_actions = state.LegalActions();
-    inputs.observations.reserve(num_players * observation_size);
+    inputs.features.reserve(num_players);
     for (int player = 0; player < num_players; ++player) {
-      std::vector<float> observation = state.ObservationTensor(player);
-      SPIEL_CHECK_EQ(observation.size(), observation_size);
-      inputs.observations.insert(inputs.observations.end(), observation.begin(),
-                                 observation.end());
+      inputs.features.push_back(dune_state->StructuredFeatures(player));
     }
     return inputs;
   }
@@ -204,17 +209,63 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
     const int total_rows = batch_states * num_players;
     SPIEL_CHECK_TRUE(scratch != nullptr);
     absl::Time pack_start = absl::Now();
-    scratch->flat_observations.clear();
-    scratch->flat_observations.reserve(total_rows * observation_size);
+    scratch->global_scalars.clear();
+    scratch->global_scalars.reserve(total_rows * kStructuredGlobalScalarCount);
+    scratch->global_categories.clear();
+    scratch->global_categories.reserve(total_rows * kStructuredGlobalCategoryCount);
+    scratch->player_scalars.clear();
+    scratch->player_scalars.reserve(total_rows * kMaxPlayers *
+                                    kStructuredPlayerScalarCount);
+    scratch->player_categories.clear();
+    scratch->player_categories.reserve(total_rows * kMaxPlayers *
+                                       kStructuredPlayerCategoryCount);
+    scratch->board_counts.clear();
+    scratch->board_counts.reserve(total_rows * kNumBoardSpaces * kMaxPlayers);
+    scratch->row_cards.clear();
+    scratch->row_cards.reserve(total_rows * kImperiumRowSize);
+    scratch->self_cards.clear();
+    scratch->self_cards.reserve(total_rows * kStructuredSelfCardCount);
+    scratch->self_card_mask.clear();
+    scratch->self_card_mask.reserve(total_rows * kStructuredSelfCardCount);
+    scratch->public_cards.clear();
+    scratch->public_cards.reserve(total_rows * kStructuredPublicCardCount);
+    scratch->public_card_mask.clear();
+    scratch->public_card_mask.reserve(total_rows * kStructuredPublicCardCount);
+    scratch->private_info.clear();
+    scratch->private_info.reserve(total_rows * kStructuredPrivateInfoCount);
     scratch->policy_rows.clear();
     scratch->policy_rows.reserve(batch_states);
     scratch->legal_action_lengths.clear();
     scratch->legal_action_lengths.reserve(batch_states);
+
+    auto append_int32_array = [](const auto& source, std::vector<int64_t>* dest) {
+      for (const auto value : source) {
+        dest->push_back(static_cast<int64_t>(value));
+      }
+    };
+    auto append_uint8_array = [](const auto& source, std::vector<uint8_t>* dest) {
+      dest->insert(dest->end(), source.begin(), source.end());
+    };
+    auto append_float_array = [](const auto& source, std::vector<float>* dest) {
+      dest->insert(dest->end(), source.begin(), source.end());
+    };
+
     int max_legal_actions = 0;
     for (const InferenceInputs& input : batch_inputs) {
-      scratch->flat_observations.insert(scratch->flat_observations.end(),
-                                        input.observations.begin(),
-                                        input.observations.end());
+      SPIEL_CHECK_EQ(input.features.size(), num_players);
+      for (const DuneStructuredFeatures& features : input.features) {
+        append_float_array(features.global_scalars, &scratch->global_scalars);
+        append_int32_array(features.global_categories, &scratch->global_categories);
+        append_float_array(features.player_scalars, &scratch->player_scalars);
+        append_int32_array(features.player_categories, &scratch->player_categories);
+        append_float_array(features.board_counts, &scratch->board_counts);
+        append_int32_array(features.row_cards, &scratch->row_cards);
+        append_int32_array(features.self_cards, &scratch->self_cards);
+        append_uint8_array(features.self_card_mask, &scratch->self_card_mask);
+        append_int32_array(features.public_cards, &scratch->public_cards);
+        append_uint8_array(features.public_card_mask, &scratch->public_card_mask);
+        append_int32_array(features.private_info, &scratch->private_info);
+      }
       scratch->policy_rows.push_back(
           static_cast<int64_t>(scratch->policy_rows.size() * num_players +
                                input.current_player));
@@ -236,17 +287,72 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
       }
     }
 
-    torch::Tensor observation_tensor =
-        torch::from_blob(scratch->flat_observations.data(),
-                         {total_rows, observation_size}, torch::kFloat32);
+    torch::Tensor global_scalars_tensor = torch::from_blob(
+        scratch->global_scalars.data(),
+        {total_rows, kStructuredGlobalScalarCount}, torch::kFloat32);
+    torch::Tensor global_categories_tensor = torch::from_blob(
+        scratch->global_categories.data(),
+        {total_rows, kStructuredGlobalCategoryCount},
+        torch::TensorOptions().dtype(torch::kInt64));
+    torch::Tensor player_scalars_tensor = torch::from_blob(
+        scratch->player_scalars.data(),
+        {total_rows, kMaxPlayers, kStructuredPlayerScalarCount}, torch::kFloat32);
+    torch::Tensor player_categories_tensor = torch::from_blob(
+        scratch->player_categories.data(),
+        {total_rows, kMaxPlayers, kStructuredPlayerCategoryCount},
+        torch::TensorOptions().dtype(torch::kInt64));
+    torch::Tensor board_counts_tensor = torch::from_blob(
+        scratch->board_counts.data(),
+        {total_rows, kNumBoardSpaces, kMaxPlayers}, torch::kFloat32);
+    torch::Tensor row_cards_tensor = torch::from_blob(
+        scratch->row_cards.data(), {total_rows, kImperiumRowSize},
+        torch::TensorOptions().dtype(torch::kInt64));
+    torch::Tensor self_cards_tensor = torch::from_blob(
+        scratch->self_cards.data(), {total_rows, kStructuredSelfCardCount},
+        torch::TensorOptions().dtype(torch::kInt64));
+    torch::Tensor self_card_mask_tensor = torch::from_blob(
+        scratch->self_card_mask.data(), {total_rows, kStructuredSelfCardCount},
+        torch::TensorOptions().dtype(torch::kUInt8))
+            .to(torch::kBool);
+    torch::Tensor public_cards_tensor = torch::from_blob(
+        scratch->public_cards.data(), {total_rows, kStructuredPublicCardCount},
+        torch::TensorOptions().dtype(torch::kInt64));
+    torch::Tensor public_card_mask_tensor = torch::from_blob(
+        scratch->public_card_mask.data(),
+        {total_rows, kStructuredPublicCardCount},
+        torch::TensorOptions().dtype(torch::kUInt8))
+            .to(torch::kBool);
+    torch::Tensor private_info_tensor = torch::from_blob(
+        scratch->private_info.data(), {total_rows, kStructuredPrivateInfoCount},
+        torch::TensorOptions().dtype(torch::kInt64));
     if (!torch_device.is_cpu()) {
-      observation_tensor = observation_tensor.to(torch_device);
+      global_scalars_tensor = global_scalars_tensor.to(torch_device);
+      global_categories_tensor = global_categories_tensor.to(torch_device);
+      player_scalars_tensor = player_scalars_tensor.to(torch_device);
+      player_categories_tensor = player_categories_tensor.to(torch_device);
+      board_counts_tensor = board_counts_tensor.to(torch_device);
+      row_cards_tensor = row_cards_tensor.to(torch_device);
+      self_cards_tensor = self_cards_tensor.to(torch_device);
+      self_card_mask_tensor = self_card_mask_tensor.to(torch_device);
+      public_cards_tensor = public_cards_tensor.to(torch_device);
+      public_card_mask_tensor = public_card_mask_tensor.to(torch_device);
+      private_info_tensor = private_info_tensor.to(torch_device);
     }
     AddTimingStat(&timing_stats.batch_observation_pack, absl::Now() - pack_start);
 
     absl::Time forward_start = absl::Now();
     c10::InferenceMode guard;
-    torch::IValue result = module.forward({observation_tensor});
+    torch::IValue result = module.forward({global_scalars_tensor,
+                                           global_categories_tensor,
+                                           player_scalars_tensor,
+                                           player_categories_tensor,
+                                           board_counts_tensor,
+                                           row_cards_tensor,
+                                           self_cards_tensor,
+                                           self_card_mask_tensor,
+                                           public_cards_tensor,
+                                           public_card_mask_tensor,
+                                           private_info_tensor});
     AddTimingStat(&timing_stats.model_forward, absl::Now() - forward_start);
 
     absl::Time postprocess_start = absl::Now();
@@ -451,7 +557,6 @@ struct DuneImperiumTorchScriptEvaluator::Impl {
 
   const Game& game;
   const int num_players;
-  const int observation_size;
   int batch_size;
   int batch_wait_us = 100;
   int thread_count = 0;

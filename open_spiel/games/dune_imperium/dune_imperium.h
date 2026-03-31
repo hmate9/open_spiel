@@ -39,6 +39,22 @@ inline constexpr int kNumControlSpaces = 3;
 inline constexpr int kNumBoardSpaces = 22;
 inline constexpr int kImperiumRowSize = 5;
 inline constexpr int kObservationTensorSize = 512;
+inline constexpr int kStructuredGlobalScalarCount = 13;
+inline constexpr int kStructuredGlobalCategoryCount = 15;
+inline constexpr int kStructuredPlayerScalarCount = 42;
+inline constexpr int kStructuredPlayerCategoryCount = 3;
+inline constexpr int kStructuredHandCards = 15;
+inline constexpr int kStructuredIntrigueCards = 8;
+inline constexpr int kStructuredDiscardCards = 30;
+inline constexpr int kStructuredPlayedCards = 10;
+inline constexpr int kStructuredRevealedCards = 10;
+inline constexpr int kStructuredSelfCardCount =
+    kStructuredHandCards + kStructuredIntrigueCards +
+    kStructuredDiscardCards + kStructuredPlayedCards +
+    kStructuredRevealedCards;
+inline constexpr int kStructuredPublicCardCount =
+    kMaxPlayers * (kStructuredPlayedCards + kStructuredRevealedCards);
+inline constexpr int kStructuredPrivateInfoCount = 3;
 
 enum class ReturnMode {
   kFinalVp = 0,
@@ -152,6 +168,21 @@ struct DunePlayerState {
   bool guaranteed_mentat_next_round = false;
 };
 
+struct DuneStructuredFeatures {
+  std::array<float, kStructuredGlobalScalarCount> global_scalars{};
+  std::array<int32_t, kStructuredGlobalCategoryCount> global_categories{};
+  std::array<float, kMaxPlayers * kStructuredPlayerScalarCount> player_scalars{};
+  std::array<int32_t, kMaxPlayers * kStructuredPlayerCategoryCount>
+      player_categories{};
+  std::array<float, kNumBoardSpaces * kMaxPlayers> board_counts{};
+  std::array<int32_t, kImperiumRowSize> row_cards{};
+  std::array<int32_t, kStructuredSelfCardCount> self_cards{};
+  std::array<uint8_t, kStructuredSelfCardCount> self_card_mask{};
+  std::array<int32_t, kStructuredPublicCardCount> public_cards{};
+  std::array<uint8_t, kStructuredPublicCardCount> public_card_mask{};
+  std::array<int32_t, kStructuredPrivateInfoCount> private_info{};
+};
+
 class DuneImperiumGame;
 
 class DuneImperiumState : public State {
@@ -173,6 +204,7 @@ class DuneImperiumState : public State {
   std::array<uint64_t, 2> ObservationHash(Player player) const override;
   void ObservationTensor(Player player,
                          absl::Span<float> values) const override;
+  DuneStructuredFeatures StructuredFeatures(Player player) const;
   std::unique_ptr<State> ResampleFromInfostate(
       int player_id, std::function<double()> rng) const override;
   std::unique_ptr<State> Clone() const override;
@@ -293,6 +325,11 @@ class DuneImperiumGame : public Game {
 };
 
 std::shared_ptr<algorithms::Evaluator> MakeDuneImperiumHeuristicEvaluator();
+DuneStructuredFeatures GetDuneImperiumStructuredFeatures(const State& state,
+                                                         Player player);
+DuneStructuredFeatures GetDuneImperiumStructuredFeatures(
+    const DuneImperiumState& state, Player player);
+int DuneImperiumCardCount();
 DunePerfStatsSnapshot GetDuneImperiumPerfStats();
 void ResetDuneImperiumPerfStats();
 bool DuneImperiumPerfEnabled();

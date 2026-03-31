@@ -16,6 +16,8 @@
 
 #include <stdint.h>
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,6 +37,7 @@
 #include "open_spiel/spiel_utils.h"
 #include "pybind11/include/pybind11/cast.h"
 #include "pybind11/include/pybind11/detail/common.h"
+#include "pybind11/include/pybind11/numpy.h"
 #include "pybind11/include/pybind11/pybind11.h"
 #include "pybind11/include/pybind11/pytypes.h"
 
@@ -50,6 +53,21 @@ using ::open_spiel::algorithms::Evaluator;
 using ::open_spiel::algorithms::SearchNode;
 
 namespace py = ::pybind11;
+
+template <typename T, size_t N>
+py::array_t<T> MakeArray1(const std::array<T, N>& values) {
+  py::array_t<T> result({static_cast<py::ssize_t>(N)});
+  std::copy(values.begin(), values.end(), result.mutable_data());
+  return result;
+}
+
+template <typename T, size_t Rows, size_t Cols>
+py::array_t<T> MakeArray2(const std::array<T, Rows * Cols>& values) {
+  py::array_t<T> result(
+      {static_cast<py::ssize_t>(Rows), static_cast<py::ssize_t>(Cols)});
+  std::copy(values.begin(), values.end(), result.mutable_data());
+  return result;
+}
 
 }  // namespace
 
@@ -243,6 +261,79 @@ void init_pyspiel_bots(py::module& m) {
   m.def("dune_imperium_torchscript_enabled",
         &open_spiel::dune_imperium::DuneImperiumTorchScriptEnabled,
         "Returns whether pyspiel was built with Dune TorchScript support.");
+  m.def(
+      "dune_imperium_structured_feature_spec",
+      []() {
+        py::dict out;
+        out["card_count"] = open_spiel::dune_imperium::DuneImperiumCardCount();
+        out["global_scalar_count"] =
+            open_spiel::dune_imperium::kStructuredGlobalScalarCount;
+        out["global_category_count"] =
+            open_spiel::dune_imperium::kStructuredGlobalCategoryCount;
+        out["player_scalar_count"] =
+            open_spiel::dune_imperium::kStructuredPlayerScalarCount;
+        out["player_category_count"] =
+            open_spiel::dune_imperium::kStructuredPlayerCategoryCount;
+        out["hand_cards"] = open_spiel::dune_imperium::kStructuredHandCards;
+        out["intrigue_cards"] =
+            open_spiel::dune_imperium::kStructuredIntrigueCards;
+        out["discard_cards"] =
+            open_spiel::dune_imperium::kStructuredDiscardCards;
+        out["played_cards"] = open_spiel::dune_imperium::kStructuredPlayedCards;
+        out["revealed_cards"] =
+            open_spiel::dune_imperium::kStructuredRevealedCards;
+        out["self_card_count"] =
+            open_spiel::dune_imperium::kStructuredSelfCardCount;
+        out["public_card_count"] =
+            open_spiel::dune_imperium::kStructuredPublicCardCount;
+        out["private_info_count"] =
+            open_spiel::dune_imperium::kStructuredPrivateInfoCount;
+        out["max_players"] = open_spiel::dune_imperium::kMaxPlayers;
+        out["num_board_spaces"] = open_spiel::dune_imperium::kNumBoardSpaces;
+        out["imperium_row_size"] =
+            open_spiel::dune_imperium::kImperiumRowSize;
+        out["self_zone_lengths"] = py::make_tuple(
+            open_spiel::dune_imperium::kStructuredHandCards,
+            open_spiel::dune_imperium::kStructuredIntrigueCards,
+            open_spiel::dune_imperium::kStructuredDiscardCards,
+            open_spiel::dune_imperium::kStructuredPlayedCards,
+            open_spiel::dune_imperium::kStructuredRevealedCards);
+        return out;
+      },
+      "Returns the structured Dune feature schema used by training and search.");
+  m.def(
+      "dune_imperium_structured_features",
+      [](const State& state, int player) {
+        const open_spiel::dune_imperium::DuneStructuredFeatures features =
+            open_spiel::dune_imperium::GetDuneImperiumStructuredFeatures(
+                state, player);
+        py::dict out;
+        out["global_scalars"] = MakeArray1(features.global_scalars);
+        out["global_categories"] = MakeArray1(features.global_categories);
+        out["player_scalars"] = MakeArray2<
+            float,
+            open_spiel::dune_imperium::kMaxPlayers,
+            open_spiel::dune_imperium::kStructuredPlayerScalarCount>(
+            features.player_scalars);
+        out["player_categories"] = MakeArray2<
+            int32_t,
+            open_spiel::dune_imperium::kMaxPlayers,
+            open_spiel::dune_imperium::kStructuredPlayerCategoryCount>(
+            features.player_categories);
+        out["board_counts"] = MakeArray2<
+            float,
+            open_spiel::dune_imperium::kNumBoardSpaces,
+            open_spiel::dune_imperium::kMaxPlayers>(features.board_counts);
+        out["row_cards"] = MakeArray1(features.row_cards);
+        out["self_cards"] = MakeArray1(features.self_cards);
+        out["self_card_mask"] = MakeArray1(features.self_card_mask);
+        out["public_cards"] = MakeArray1(features.public_cards);
+        out["public_card_mask"] = MakeArray1(features.public_card_mask);
+        out["private_info"] = MakeArray1(features.private_info);
+        return out;
+      },
+      py::arg("state"), py::arg("player"),
+      "Returns the structured Dune feature tensors for one player view.");
   m.def(
       "dune_imperium_guided_evaluator_cache_key",
       [](const State& state) {

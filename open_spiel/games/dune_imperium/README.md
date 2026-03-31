@@ -115,10 +115,13 @@ This default command uses the fast C++ ISMCTS bot with the Dune-specific
 heuristic leaf evaluator. It is the intended bootstrap teacher for expert-data
 generation because it is much faster than random-rollout leaves while keeping
 the dataset format unchanged. By default, self-play now writes
-`dataset_version=2` shards whose `target_value` is the root-player value
-estimate returned by the same ISMCTS search call that produced the policy
-target. The expert scripts now default to `--return_mode=win_fast_vp`, which
-implements the lexicographic objective `win > faster finish > final VP`.
+`dataset_version=3` structured-feature shards whose `target_value` is the
+root-player value estimate returned by the same ISMCTS search call that
+produced the policy target. These shards are not backward compatible with the
+older flat-observation student checkpoints; fresh retraining is required after
+the structured-model upgrade. The expert scripts now default to
+`--return_mode=win_fast_vp`, which implements the lexicographic objective
+`win > faster finish > final VP`.
 Override that with `--value_target_strategy=terminal_return` if you want
 realized terminal-return supervision for the selected return mode, or pass
 `--return_mode=final_vp` to recover legacy final-VP behavior.
@@ -239,7 +242,8 @@ checkpoint-guided self-play settings were:
 - `--evaluator_cache_size=0`
 - `--guided_cache_shards=16`
 - `--concurrent_games=24`
-- `--hidden_sizes=512,512,512` during training for subsequent checkpoints
+- `--model_d_model=256 --model_layers=6 --model_heads=8`
+- `--model_ff_hidden=1024 --model_dropout=0.0` during training
 
 Against the runner's previous `guided_batch_size=4`, `guided_cache_shards=8`,
 `guided_concurrent_games=10` settings, the tuned `24/200us/16/24` batched
@@ -256,7 +260,11 @@ Export the best validation checkpoint directly as TorchScript during training:
 PYTHONPATH=build-opt/python:. python3 open_spiel/python/examples/dune_imperium_policy_train.py \
   --dataset_dir=/tmp/dune_imperium_ismcts \
   --output_path=/tmp/dune_imperium_policy.pt \
-  --hidden_sizes=512,512,512 \
+  --model_d_model=256 \
+  --model_layers=6 \
+  --model_heads=8 \
+  --model_ff_hidden=1024 \
+  --model_dropout=0.0 \
   --torchscript_output_path=/tmp/dune_imperium_policy.ts.pt
 ```
 
@@ -325,7 +333,9 @@ until interrupted. The runner is now tuned for a single MPS-backed self-play
 process with native libtorch guidance, `guided_search_mode=batched`,
 `guided_batch_size=24`, `guided_batch_wait_us=200`,
 `guided_cache_shards=16`, and `guided_concurrent_games=24`, and
-`model_hidden_sizes=512,512,512`, while still pinning BLAS / OpenMP style
+`model_d_model=256`, `model_layers=6`, `model_heads=8`,
+`model_ff_hidden=1024`, and `model_dropout=0.0`, while still pinning BLAS /
+OpenMP style
 thread counts to `1` for the Python stages.
 Each training round replays every completed round dataset by default so the
 student sees both fresh expert targets and older positions instead of
@@ -353,7 +363,7 @@ LIBTORCH_CMAKE_PREFIX_PATH="$(python3 -c 'import torch; print(torch.utils.cmake_
 SELFPLAY_DEVICE=mps TRAIN_DEVICE=mps GUIDED_SEARCH_MODE=batched GUIDED_BATCH_SIZE=24 \
 GUIDED_BATCH_WAIT_US=200 GUIDED_THREADS=1 GUIDED_EVALUATOR_CACHE_SIZE=0 \
 GUIDED_CACHE_SHARDS=16 GUIDED_CONCURRENT_GAMES=24 \
-MODEL_HIDDEN_SIZES=512,512,512 \
+MODEL_D_MODEL=256 MODEL_LAYERS=6 MODEL_HEADS=8 MODEL_FF_HIDDEN=1024 MODEL_DROPOUT=0.0 \
 EVAL_DEVICE=mps EVAL_STUDENT_DEVICE=cpu EVAL_CONCURRENT_GAMES=10 EVAL_COLLECT_DIAGNOSTICS=0 \
 BOOTSTRAP_MAX_SIMULATIONS=512 \
 GUIDED_MAX_SIMULATIONS=64 SELFPLAY_PROGRESS_SECONDS=30 EPOCHS=25 \
@@ -453,12 +463,13 @@ Use a fresh `--output_dir` each round. The shard writer starts at
   shared batching, cache stats, and per-stage timing instrumentation for the
   guided ISMCTS path.
 - `open_spiel/python/examples/dune_imperium_policy_lib.py`: shared model,
-  masking, checkpoint, and bot helpers for the Dune learning pipeline.
+  masking, structured feature batching, checkpoint, and bot helpers for the
+  Dune learning pipeline.
 - `open_spiel/python/examples/dune_imperium_ismcts_selfplay.py`: writes
-  compressed ISMCTS expert shards for the fixed 3-player training setup,
-  including the shared-evaluator concurrent native guided mode.
+  compressed structured ISMCTS expert shards for the fixed 3-player training
+  setup, including the shared-evaluator concurrent native guided mode.
 - `open_spiel/python/examples/dune_imperium_policy_train.py`: trains a
-  policy/value network from the self-play shards.
+  structured Transformer policy/value network from the self-play shards.
 - `open_spiel/python/examples/dune_imperium_eval.py`: runs seat-rotated
   3-player evaluation for random, ISMCTS, and distilled student bots.
 - `open_spiel/games/dune_imperium/run_expert_iteration.sh`: end-to-end expert

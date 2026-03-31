@@ -35,7 +35,7 @@ from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
 FLAGS = flags.FLAGS
 
-DATASET_VERSION = 2
+DATASET_VERSION = 3
 VALUE_TARGET_STRATEGY_AUTO = "auto"
 VALUE_TARGET_SOURCE_SEARCH_ROOT = "search_root"
 VALUE_TARGET_SOURCE_TERMINAL_RETURN = "terminal_return"
@@ -239,14 +239,12 @@ class DatasetWriter:
       self,
       output_dir: Path,
       num_actions: int,
-      observation_size: int,
       *,
       dataset_version: int,
       value_target_source: str,
   ):
     self._output_dir = output_dir
     self._num_actions = num_actions
-    self._observation_size = observation_size
     self._dataset_version = int(dataset_version)
     self._value_target_source = value_target_source
     self._output_dir.mkdir(parents=True, exist_ok=True)
@@ -254,7 +252,9 @@ class DatasetWriter:
     self._shard_id = 0
 
   def _reset(self) -> None:
-    self._observations = []
+    self._feature_columns = {
+        key: [] for key in dune_lib.FEATURE_KEYS
+    }
     self._target_policy_actions = []
     self._target_policy_probs = []
     self._target_policy_lengths = []
@@ -269,7 +269,7 @@ class DatasetWriter:
   def add_record(
       self,
       *,
-      observation: np.ndarray,
+      features: dict[str, np.ndarray],
       target_policy_actions: np.ndarray,
       target_policy_probs: np.ndarray,
       target_value: float,
@@ -280,7 +280,8 @@ class DatasetWriter:
       action_taken: int,
       returns: np.ndarray,
   ) -> None:
-    self._observations.append(observation.astype(np.float32, copy=False))
+    for key in dune_lib.FEATURE_KEYS:
+      self._feature_columns[key].append(np.asarray(features[key]))
     self._target_policy_actions.append(
         target_policy_actions.astype(np.int16, copy=False)
     )
@@ -298,14 +299,14 @@ class DatasetWriter:
 
   @property
   def num_records(self) -> int:
-    return len(self._observations)
+    return len(self._feature_columns["global_scalars"])
 
   @property
   def output_dir(self) -> Path:
     return self._output_dir
 
   def flush(self) -> int:
-    if not self._observations:
+    if not self._feature_columns["global_scalars"]:
       return 0
     shard_path = self._output_dir / f"shard_{self._shard_id:05d}.npz"
     num_records = self.num_records
@@ -327,24 +328,24 @@ class DatasetWriter:
       width = int(length)
       target_policy_actions[row, :width] = actions
       target_policy_probs[row, :width] = probs
-    np.savez_compressed(
-        shard_path,
-        observation=np.stack(self._observations),
-        policy_actions=target_policy_actions,
-        policy_probs=target_policy_probs,
-        policy_lengths=np.asarray(self._target_policy_lengths, dtype=np.int16),
-        target_value=np.asarray(self._target_values, dtype=np.float32),
-        player=np.asarray(self._players, dtype=np.int16),
-        ply=np.asarray(self._plys, dtype=np.int16),
-        game_id=np.asarray(self._game_ids, dtype=np.int32),
-        seat=np.asarray(self._seats, dtype=np.int8),
-        action_taken=np.asarray(self._actions, dtype=np.int16),
-        returns=np.stack(self._returns),
-        num_actions=np.asarray([self._num_actions], dtype=np.int32),
-        observation_size=np.asarray([self._observation_size], dtype=np.int32),
-        dataset_version=np.asarray([self._dataset_version], dtype=np.int32),
-        value_target_source=np.asarray([self._value_target_source]),
-    )
+    shard_payload = {
+        "policy_actions": target_policy_actions,
+        "policy_probs": target_policy_probs,
+        "policy_lengths": np.asarray(self._target_policy_lengths, dtype=np.int16),
+        "target_value": np.asarray(self._target_values, dtype=np.float32),
+        "player": np.asarray(self._players, dtype=np.int16),
+        "ply": np.asarray(self._plys, dtype=np.int16),
+        "game_id": np.asarray(self._game_ids, dtype=np.int32),
+        "seat": np.asarray(self._seats, dtype=np.int8),
+        "action_taken": np.asarray(self._actions, dtype=np.int16),
+        "returns": np.stack(self._returns),
+        "num_actions": np.asarray([self._num_actions], dtype=np.int32),
+        "dataset_version": np.asarray([self._dataset_version], dtype=np.int32),
+        "value_target_source": np.asarray([self._value_target_source]),
+    }
+    for key in dune_lib.FEATURE_KEYS:
+      shard_payload[key] = np.stack(self._feature_columns[key])
+    np.savez_compressed(shard_path, **shard_payload)
     written = self.num_records
     self._shard_id += 1
     self._reset()
@@ -359,7 +360,7 @@ class DatasetWriter:
 class DecisionRecord:
   """Compact per-decision payload kept in memory until game end."""
 
-  observation: np.ndarray
+  features: dict[str, np.ndarray]
   target_policy_actions: np.ndarray
   target_policy_probs: np.ndarray
   player: int
@@ -395,7 +396,7 @@ def append_game_records(
         else float(returns[decision.player])
     )
     writer.add_record(
-        observation=decision.observation,
+        features=decision.features,
         target_policy_actions=decision.target_policy_actions,
         target_policy_probs=decision.target_policy_probs,
         target_value=target_value,
@@ -522,7 +523,7 @@ class ProgressStateWriter:
 def create_ismcts_bots(
     game: pyspiel.Game,
     seed: int,
-    model: dune_lib.DunePolicyNet | None = None,
+    model: dune_lib.DuneStructuredPolicyNet | None = None,
     metadata: dune_lib.CheckpointMetadata | None = None,
     device=None,
     native_evaluator=None,
@@ -648,7 +649,7 @@ def collect_game_records(
       continue
 
     current_player = state.current_player()
-    observation = dune_lib.observation_tensor(state, current_player)
+    features = dune_lib.structured_features(state, current_player)
     bot = bots[current_player]
     target_value = None
     if use_search_root_targets:
@@ -659,7 +660,7 @@ def collect_game_records(
     policy_actions, policy_probs = dune_lib.sparse_policy_arrays(policy)
     decisions.append(
         DecisionRecord(
-            observation=observation,
+            features=features,
             target_policy_actions=policy_actions,
             target_policy_probs=policy_probs,
             player=current_player,
@@ -837,8 +838,8 @@ def run_batched_native_guided_selfplay(
         for active_game in ready_games
     ]
     current_players = [active_game.state.current_player() for active_game in ready_games]
-    observations = [
-        dune_lib.observation_tensor(active_game.state, current_player)
+    feature_rows = [
+        dune_lib.structured_features(active_game.state, current_player)
         for active_game, current_player in zip(
             ready_games, current_players, strict=True
         )
@@ -852,14 +853,14 @@ def run_batched_native_guided_selfplay(
         max_world_samples=FLAGS.max_world_samples,
         child_selection_policy=FLAGS.guided_child_selection_policy,
     )
-    for active_game, current_player, observation, result in zip(
-        ready_games, current_players, observations, batched_results, strict=True
+    for active_game, current_player, features, result in zip(
+        ready_games, current_players, feature_rows, batched_results, strict=True
     ):
       policy, action, root_value, _root_value_count = result
       policy_actions, policy_probs = dune_lib.sparse_policy_arrays(policy)
       active_game.decision_records.append(
           DecisionRecord(
-              observation=observation,
+              features=features,
               target_policy_actions=policy_actions,
               target_policy_probs=policy_probs,
               player=current_player,
@@ -944,7 +945,6 @@ def run_native_guided_selfplay_worker(
   writer = DatasetWriter(
       output_dir=worker_output_dir,
       num_actions=game.num_distinct_actions(),
-      observation_size=game.observation_tensor_shape()[0],
       dataset_version=DATASET_VERSION,
       value_target_source=value_target_source,
   )
@@ -1133,10 +1133,10 @@ def main(argv: list[str]) -> None:
   writer = DatasetWriter(
       output_dir=output_dir,
       num_actions=game.num_distinct_actions(),
-      observation_size=game.observation_tensor_shape()[0],
       dataset_version=DATASET_VERSION,
       value_target_source=value_target_source,
   )
+  feature_spec = dune_lib.structured_feature_spec()
 
   metadata = {
       "game_string": game_string,
@@ -1151,7 +1151,6 @@ def main(argv: list[str]) -> None:
       "seed": FLAGS.seed,
       "game_id_offset": FLAGS.game_id_offset,
       "num_actions": game.num_distinct_actions(),
-      "observation_size": game.observation_tensor_shape()[0],
       "policy_checkpoint": FLAGS.policy_checkpoint,
       "policy_torchscript": "",
       "guided_backend_requested": FLAGS.guided_backend,
@@ -1164,6 +1163,8 @@ def main(argv: list[str]) -> None:
       "guided_evaluator_cache_size": resolved_evaluator_cache_size,
       "concurrent_games": effective_concurrent_games,
       "dataset_version": DATASET_VERSION,
+      "model_arch": dune_lib.MODEL_ARCH,
+      "feature_spec": feature_spec,
       "value_target_source": value_target_source,
       "value_target_strategy_requested": FLAGS.value_target_strategy,
       "value_target_strategy_resolved": value_target_source,

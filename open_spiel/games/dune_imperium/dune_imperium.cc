@@ -4091,6 +4091,209 @@ void DuneImperiumState::ObservationTensor(Player player,
   }
 }
 
+DuneStructuredFeatures DuneImperiumState::StructuredFeatures(Player player) const {
+  SPIEL_CHECK_GE(player, 0);
+  SPIEL_CHECK_LT(player, players_.size());
+
+  DuneStructuredFeatures features;
+  auto relative_or_zero = [&](int seat) -> int32_t {
+    return seat >= 0 ? RelativeSeat(*this, player, seat) + 1 : 0;
+  };
+  auto encode_card = [](int card) -> int32_t { return card >= 0 ? card + 1 : 0; };
+  auto encode_faction = [](int faction) -> int32_t {
+    return faction >= 0 ? faction + 1 : 0;
+  };
+
+  features.global_scalars[0] = round_ / 10.0f;
+  features.global_scalars[1] = continuation_arg_ / 32.0f;
+  features.global_scalars[2] = pending_arg0_ / 128.0f;
+  features.global_scalars[3] = pending_arg1_ / 128.0f;
+  features.global_scalars[4] = reveal_resolution_index_ / 64.0f;
+  features.global_scalars[5] = high_council_seats_taken_ / 2.0f;
+  features.global_scalars[6] = imperium_deck_.size() / 67.0f;
+  features.global_scalars[7] = intrigue_deck_.size() / 40.0f;
+  features.global_scalars[8] = conflict_deck_.size() / 10.0f;
+  features.global_scalars[9] = intrigue_discard_.size() / 40.0f;
+  features.global_scalars[10] = maker_bonus_spice_[0] / 10.0f;
+  features.global_scalars[11] = maker_bonus_spice_[1] / 10.0f;
+  features.global_scalars[12] = maker_bonus_spice_[2] / 10.0f;
+
+  int global_category_offset = 0;
+  features.global_categories[global_category_offset++] =
+      static_cast<int32_t>(phase_);
+  features.global_categories[global_category_offset++] =
+      relative_or_zero(current_player_);
+  features.global_categories[global_category_offset++] =
+      relative_or_zero(first_player_);
+  features.global_categories[global_category_offset++] =
+      static_cast<int32_t>(pending_decision_);
+  features.global_categories[global_category_offset++] =
+      static_cast<int32_t>(pending_continuation_);
+  features.global_categories[global_category_offset++] =
+      encode_card(current_conflict_);
+  features.global_categories[global_category_offset++] =
+      current_conflict_control_space_ >= 0 ? current_conflict_control_space_ + 1 : 0;
+  features.global_categories[global_category_offset++] =
+      relative_or_zero(most_recent_reveal_player_);
+  for (int faction = 0; faction < kNumFactions; ++faction) {
+    features.global_categories[global_category_offset++] =
+        relative_or_zero(alliance_owner_[faction]);
+  }
+  for (int control = 0; control < kNumControlSpaces; ++control) {
+    features.global_categories[global_category_offset++] =
+        relative_or_zero(control_owner_[control]);
+  }
+  SPIEL_CHECK_EQ(global_category_offset, kStructuredGlobalCategoryCount);
+
+  for (int rel = 0; rel < kMaxPlayers; ++rel) {
+    const int scalar_base = rel * kStructuredPlayerScalarCount;
+    const int category_base = rel * kStructuredPlayerCategoryCount;
+    if (rel >= players_.size()) {
+      continue;
+    }
+    const DunePlayerState& ps = players_[AbsoluteSeat(*this, player, rel)];
+    int scalar_offset = scalar_base;
+    features.player_scalars[scalar_offset++] = 1.0f;
+    features.player_scalars[scalar_offset++] = ps.score / 15.0f;
+    features.player_scalars[scalar_offset++] = ps.solari / 30.0f;
+    features.player_scalars[scalar_offset++] = ps.spice / 30.0f;
+    features.player_scalars[scalar_offset++] = ps.water / 10.0f;
+    for (int faction = 0; faction < kNumFactions; ++faction) {
+      features.player_scalars[scalar_offset++] = ps.influence[faction] / 8.0f;
+    }
+    for (int faction = 0; faction < kNumFactions; ++faction) {
+      features.player_scalars[scalar_offset++] =
+          ps.influence_vp_awarded[faction] ? 1.0f : 0.0f;
+    }
+    for (int control = 0; control < kNumControlSpaces; ++control) {
+      features.player_scalars[scalar_offset++] = ps.controls[control] ? 1.0f : 0.0f;
+    }
+    features.player_scalars[scalar_offset++] = ps.troops_supply / 12.0f;
+    features.player_scalars[scalar_offset++] = ps.troops_garrison / 12.0f;
+    features.player_scalars[scalar_offset++] = ps.troops_conflict / 12.0f;
+    features.player_scalars[scalar_offset++] = ps.combat_swords / 12.0f;
+    features.player_scalars[scalar_offset++] = ps.reveal_persuasion / 20.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.pending_reveal_persuasion_bonus / 10.0f;
+    features.player_scalars[scalar_offset++] = ps.spice_must_flow_discount / 10.0f;
+    features.player_scalars[scalar_offset++] = ps.imperium_discount / 10.0f;
+    features.player_scalars[scalar_offset++] = ps.agents_total / 4.0f;
+    features.player_scalars[scalar_offset++] = ps.agents_used / 4.0f;
+    features.player_scalars[scalar_offset++] = ps.troops_deployed_this_turn / 6.0f;
+    features.player_scalars[scalar_offset++] = ps.hand.size() / 15.0f;
+    features.player_scalars[scalar_offset++] = ps.intrigue.size() / 8.0f;
+    features.player_scalars[scalar_offset++] = ps.deck.size() / 30.0f;
+    features.player_scalars[scalar_offset++] = ps.discard.size() / 30.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.acquire_to_topdeck_this_reveal ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.dispatch_envoy_active ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] = ps.high_council ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.ignore_agent_occupancy_this_turn ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] = ps.swordmaster ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] = ps.has_mentat ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] = ps.revealed ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.baron_bonus_revealed ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.guaranteed_mentat_next_round ? 1.0f : 0.0f;
+    features.player_scalars[scalar_offset++] =
+        ps.played_agent_cards.size() / 10.0f;
+    features.player_scalars[scalar_offset++] = ps.revealed_cards.size() / 10.0f;
+    SPIEL_CHECK_EQ(scalar_offset - scalar_base, kStructuredPlayerScalarCount);
+
+    features.player_categories[category_base + 0] = encode_card(ps.leader);
+    features.player_categories[category_base + 1] = encode_card(ps.manipulated_card);
+    features.player_categories[category_base + 2] =
+        ps.next_agent_blocked_space >= 0 ? ps.next_agent_blocked_space + 1 : 0;
+  }
+
+  for (int space = 0; space < kNumBoardSpaces; ++space) {
+    for (int rel = 0; rel < kMaxPlayers; ++rel) {
+      const int count = rel < players_.size()
+                            ? space_agent_counts_[space]
+                                                [AbsoluteSeat(*this, player, rel)]
+                            : 0;
+      features.board_counts[space * kMaxPlayers + rel] = count / 3.0f;
+    }
+  }
+  for (int slot = 0; slot < kImperiumRowSize; ++slot) {
+    features.row_cards[slot] = encode_card(imperium_row_[slot]);
+  }
+
+  auto encode_card_zone = [&](absl::Span<const int> cards, int limit, int offset,
+                              std::array<int32_t, kStructuredSelfCardCount>* encoded,
+                              std::array<uint8_t, kStructuredSelfCardCount>* mask) {
+    const int count = std::min<int>(cards.size(), limit);
+    for (int index = 0; index < count; ++index) {
+      (*encoded)[offset + index] = encode_card(cards[index]);
+      (*mask)[offset + index] = 1;
+    }
+  };
+  const DunePlayerState& self = players_[player];
+  int self_offset = 0;
+  encode_card_zone(self.hand, kStructuredHandCards, self_offset,
+                   &features.self_cards, &features.self_card_mask);
+  self_offset += kStructuredHandCards;
+  encode_card_zone(self.intrigue, kStructuredIntrigueCards, self_offset,
+                   &features.self_cards, &features.self_card_mask);
+  self_offset += kStructuredIntrigueCards;
+  encode_card_zone(self.discard, kStructuredDiscardCards, self_offset,
+                   &features.self_cards, &features.self_card_mask);
+  self_offset += kStructuredDiscardCards;
+  encode_card_zone(self.played_agent_cards, kStructuredPlayedCards, self_offset,
+                   &features.self_cards, &features.self_card_mask);
+  self_offset += kStructuredPlayedCards;
+  encode_card_zone(self.revealed_cards, kStructuredRevealedCards, self_offset,
+                   &features.self_cards, &features.self_card_mask);
+  SPIEL_CHECK_EQ(self_offset + kStructuredRevealedCards, kStructuredSelfCardCount);
+
+  auto encode_public_zone =
+      [&](absl::Span<const int> cards, int limit, int offset) {
+        const int count = std::min<int>(cards.size(), limit);
+        for (int index = 0; index < count; ++index) {
+          features.public_cards[offset + index] = encode_card(cards[index]);
+          features.public_card_mask[offset + index] = 1;
+        }
+      };
+  int public_offset = 0;
+  for (int rel = 0; rel < kMaxPlayers; ++rel) {
+    if (rel < players_.size()) {
+      const DunePlayerState& ps = players_[AbsoluteSeat(*this, player, rel)];
+      encode_public_zone(ps.played_agent_cards, kStructuredPlayedCards, public_offset);
+      public_offset += kStructuredPlayedCards;
+      encode_public_zone(ps.revealed_cards, kStructuredRevealedCards, public_offset);
+      public_offset += kStructuredRevealedCards;
+    } else {
+      public_offset += kStructuredPlayedCards + kStructuredRevealedCards;
+    }
+  }
+  SPIEL_CHECK_EQ(public_offset, kStructuredPublicCardCount);
+
+  features.private_info[0] =
+      IsPaul(self) && !self.deck.empty() ? encode_card(self.deck.back()) : 0;
+  features.private_info[1] =
+      IsBaronVladimir(self) ? encode_faction(self.hidden_factions[0]) : 0;
+  features.private_info[2] =
+      IsBaronVladimir(self) ? encode_faction(self.hidden_factions[1]) : 0;
+  return features;
+}
+
+DuneStructuredFeatures GetDuneImperiumStructuredFeatures(
+    const State& state, Player player) {
+  const auto* dune_state = dynamic_cast<const DuneImperiumState*>(&state);
+  SPIEL_CHECK_TRUE(dune_state != nullptr);
+  return dune_state->StructuredFeatures(player);
+}
+
+DuneStructuredFeatures GetDuneImperiumStructuredFeatures(
+    const DuneImperiumState& state, Player player) {
+  return state.StructuredFeatures(player);
+}
+
+int DuneImperiumCardCount() { return Manifest().cards.size(); }
+
 std::unique_ptr<State> DuneImperiumState::ResampleFromInfostate(
     int player_id, std::function<double()> rng) const {
   ScopedPerfTimer timer(PerfMetric::kResampleFromInfostate);

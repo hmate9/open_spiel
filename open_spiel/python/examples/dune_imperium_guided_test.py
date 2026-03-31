@@ -32,13 +32,20 @@ import torch
 from open_spiel.python.examples import dune_imperium_policy_lib as dune_lib
 
 
-def _make_checkpoint(tmpdir: Path) -> tuple[Path, dune_lib.DunePolicyNet]:
+def _make_checkpoint(
+    tmpdir: Path,
+) -> tuple[Path, dune_lib.DuneStructuredPolicyNet]:
   game = pyspiel.load_game(dune_lib.build_game_string())
   torch.manual_seed(7)
-  model = dune_lib.DunePolicyNet(
-      observation_size=game.observation_tensor_shape()[0],
-      num_actions=game.num_distinct_actions(),
-      hidden_sizes=(64, 64),
+  model = dune_lib.create_model(
+      dune_lib.default_model_config(
+          num_actions=game.num_distinct_actions(),
+          d_model=64,
+          num_layers=2,
+          num_heads=4,
+          ff_hidden=128,
+          dropout=0.0,
+      )
   )
   checkpoint_path = tmpdir / "policy.pt"
   dune_lib.save_checkpoint(
@@ -68,6 +75,91 @@ def _collect_decision_states(game: pyspiel.Game, num_states: int) -> list[pyspie
 
 
 class DuneGuidedTest(absltest.TestCase):
+
+  def test_structured_feature_shapes(self):
+    game = pyspiel.load_game(dune_lib.build_game_string())
+    state = _collect_decision_states(game, 1)[0]
+    spec = dune_lib.structured_feature_spec()
+    features = dune_lib.structured_features(state, state.current_player())
+
+    self.assertEqual(
+        features["global_scalars"].shape, (spec["global_scalar_count"],)
+    )
+    self.assertEqual(
+        features["global_categories"].shape, (spec["global_category_count"],)
+    )
+    self.assertEqual(
+        features["player_scalars"].shape,
+        (spec["max_players"], spec["player_scalar_count"]),
+    )
+    self.assertEqual(
+        features["player_categories"].shape,
+        (spec["max_players"], spec["player_category_count"]),
+    )
+    self.assertEqual(
+        features["board_counts"].shape,
+        (spec["num_board_spaces"], spec["max_players"]),
+    )
+    self.assertEqual(features["row_cards"].shape, (spec["imperium_row_size"],))
+    self.assertEqual(features["self_cards"].shape, (spec["self_card_count"],))
+    self.assertEqual(
+        features["self_card_mask"].shape, (spec["self_card_count"],)
+    )
+    self.assertEqual(features["public_cards"].shape, (spec["public_card_count"],))
+    self.assertEqual(
+        features["public_card_mask"].shape, (spec["public_card_count"],)
+    )
+    self.assertEqual(features["private_info"].shape, (spec["private_info_count"],))
+
+  def test_structured_model_forward_shapes(self):
+    game = pyspiel.load_game(dune_lib.build_game_string())
+    states = _collect_decision_states(game, 1)
+    state = states[0]
+    feature_batch = dune_lib.stack_structured_features([
+        dune_lib.structured_features(state, player_id)
+        for player_id in range(game.num_players())
+    ])
+    model = dune_lib.create_model(
+        dune_lib.default_model_config(
+            num_actions=game.num_distinct_actions(),
+            d_model=64,
+            num_layers=2,
+            num_heads=4,
+            ff_hidden=128,
+            dropout=0.0,
+        )
+    )
+    logits, values = model(
+        *dune_lib.feature_batch_to_torch_inputs(feature_batch, torch.device("cpu"))
+    )
+    self.assertEqual(logits.shape, (game.num_players(), game.num_distinct_actions()))
+    self.assertEqual(values.shape, (game.num_players(),))
+
+  def test_structured_model_forward_on_mps(self):
+    if not (hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
+      self.skipTest("MPS is not available.")
+    game = pyspiel.load_game(dune_lib.build_game_string())
+    state = _collect_decision_states(game, 1)[0]
+    feature_batch = dune_lib.stack_structured_features([
+        dune_lib.structured_features(state, player_id)
+        for player_id in range(game.num_players())
+    ])
+    device = torch.device("mps")
+    model = dune_lib.create_model(
+        dune_lib.default_model_config(
+            num_actions=game.num_distinct_actions(),
+            d_model=64,
+            num_layers=2,
+            num_heads=4,
+            ff_hidden=128,
+            dropout=0.0,
+        )
+    ).to(device)
+    logits, values = model(
+        *dune_lib.feature_batch_to_torch_inputs(feature_batch, device)
+    )
+    self.assertEqual(logits.shape, (game.num_players(), game.num_distinct_actions()))
+    self.assertEqual(values.shape, (game.num_players(),))
 
   def test_dune_perf_stats_round_trip(self):
     dune_lib.set_dune_perf_enabled(True)
@@ -364,7 +456,7 @@ class DuneGuidedTest(absltest.TestCase):
       shard_paths = sorted(output_dir.rglob("shard_*.npz"))
       self.assertNotEmpty(shard_paths)
       with np.load(shard_paths[0]) as shard:
-        self.assertEqual(int(shard["dataset_version"][0]), 2)
+        self.assertEqual(int(shard["dataset_version"][0]), 3)
         self.assertEqual(
             str(np.asarray(shard["value_target_source"]).reshape(-1)[0]),
             "search_root",
@@ -577,7 +669,7 @@ class DuneGuidedTest(absltest.TestCase):
         shard_paths = sorted(output_dir.rglob("shard_*.npz"))
         self.assertNotEmpty(shard_paths)
         with np.load(shard_paths[0]) as shard:
-          self.assertEqual(int(shard["dataset_version"][0]), 2)
+          self.assertEqual(int(shard["dataset_version"][0]), 3)
           self.assertEqual(
               str(np.asarray(shard["value_target_source"]).reshape(-1)[0]),
               "search_root",

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Shared helpers for Dune: Imperium ISMCTS and policy training.
+"""Shared helpers for Dune: Imperium self-play, training, and evaluation.
 
 This module keeps the fixed 3-player beginner-leader training setup in one
 place so the self-play, training, and evaluation entrypoints stay aligned.
@@ -20,10 +20,14 @@ place so the self-play, training, and evaluation entrypoints stay aligned.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from dataclasses import dataclass
 import math
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Any
+from typing import Iterable
+from typing import Mapping
+from typing import Sequence
 
 import numpy as np
 import pyspiel
@@ -44,6 +48,8 @@ DEFAULT_RETURN_MODE = "final_vp"
 EXPERT_RETURN_MODE = "win_fast_vp"
 DEFAULT_NUM_ACTIONS = 4096
 SUPPORTED_GUIDED_BACKENDS = ("auto", "cpp", "python")
+MODEL_ARCH = "dune_structured_transformer_v1"
+DATASET_VERSION = 3
 _DUNE_PERF_METRICS = (
     "clone",
     "resample_from_infostate",
@@ -53,6 +59,78 @@ _DUNE_PERF_METRICS = (
     "observation_hash",
     "observation_tensor",
 )
+
+ACTION_REVEAL_TURN = 1
+ACTION_END_REVEAL = 2
+ACTION_COMBAT_PASS = 3
+ACTION_PLAY_AGENT_BASE = 16
+MAX_HAND_ACTIONS = 64
+NUM_BOARD_SPACES = 22
+ACTION_BUY_BASE = ACTION_PLAY_AGENT_BASE + MAX_HAND_ACTIONS * NUM_BOARD_SPACES
+BUY_ARRAKIS_LIAISON = ACTION_BUY_BASE + 5
+BUY_SPICE_MUST_FLOW = ACTION_BUY_BASE + 6
+BUY_MANIPULATED_CARD = ACTION_BUY_BASE + 7
+ACTION_PLAY_PLOT_INTRIGUE_BASE = 1500
+ACTION_PLAY_COMBAT_INTRIGUE_BASE = ACTION_PLAY_PLOT_INTRIGUE_BASE + 32
+ACTION_CHOOSE_FACTION_BASE = 1600
+ACTION_CHOOSE_FIRM_GRIP_SKIP = 1604
+ACTION_CHOOSE_FIRM_GRIP_GUILD = 1605
+ACTION_CHOOSE_FIRM_GRIP_BENE = 1606
+ACTION_CHOOSE_FIRM_GRIP_FREMEN = 1607
+ACTION_CHOOSE_GUILD_AMBASSADOR_INFLUENCE = 1608
+ACTION_CHOOSE_GUILD_AMBASSADOR_SPICE = 1609
+ACTION_CHOOSE_OTHER_MEMORY_DRAW = 1610
+ACTION_CHOOSE_OTHER_MEMORY_DISCARD_BASE = 1611
+ACTION_CHOOSE_ROW_SLOT_BASE = 1680
+ACTION_CHOOSE_BYPASS_PROTOCOL_BASE = 1690
+ACTION_CHOOSE_SHIFTING_SKIP = 1710
+ACTION_CHOOSE_SHIFTING_SOURCE_BASE = 1711
+ACTION_CHOOSE_DEMAND_RESPECT_BASE = 1720
+ACTION_CHOOSE_TEST_OF_HUMANITY_DISCARD = 1730
+ACTION_CHOOSE_TEST_OF_HUMANITY_LOSE_TROOP = 1731
+ACTION_CHOOSE_BOARD_SPACE_BASE = 1740
+ACTION_CHOOSE_SELL_MELANGE_BASE = 1770
+ACTION_CHOOSE_COMBAT_DEPLOY_BASE = 1780
+MAX_TROOP_CHOICE_COUNT = 64
+ACTION_CHOOSE_MODAL_A = ACTION_CHOOSE_COMBAT_DEPLOY_BASE + MAX_TROOP_CHOICE_COUNT
+ACTION_CHOOSE_MODAL_B = ACTION_CHOOSE_MODAL_A + 1
+ACTION_CHOOSE_MODAL_C = ACTION_CHOOSE_MODAL_A + 2
+ACTION_CHOOSE_TRASH_SKIP = ACTION_CHOOSE_MODAL_A + 3
+ACTION_CHOOSE_TRASH_HAND_BASE = ACTION_CHOOSE_MODAL_A + 4
+ACTION_CHOOSE_TRASH_DISCARD_BASE = ACTION_CHOOSE_TRASH_HAND_BASE + MAX_HAND_ACTIONS
+ACTION_CHOOSE_TRASH_PLAYED_BASE = (
+    ACTION_CHOOSE_TRASH_DISCARD_BASE + MAX_HAND_ACTIONS
+)
+ACTION_CHOOSE_DISCARD_HAND_BASE = (
+    ACTION_CHOOSE_TRASH_PLAYED_BASE + MAX_HAND_ACTIONS
+)
+
+FEATURE_KEYS = (
+    "global_scalars",
+    "global_categories",
+    "player_scalars",
+    "player_categories",
+    "board_counts",
+    "row_cards",
+    "self_cards",
+    "self_card_mask",
+    "public_cards",
+    "public_card_mask",
+    "private_info",
+)
+FLOAT_FEATURE_KEYS = ("global_scalars", "player_scalars", "board_counts")
+INT_FEATURE_KEYS = (
+    "global_categories",
+    "player_categories",
+    "row_cards",
+    "self_cards",
+    "public_cards",
+    "private_info",
+)
+MASK_FEATURE_KEYS = ("self_card_mask", "public_card_mask")
+MODEL_INPUT_KEYS = FEATURE_KEYS
+
+_STRUCTURED_FEATURE_SPEC_CACHE: dict[str, Any] | None = None
 
 
 def build_game_string(
@@ -175,6 +253,90 @@ def observation_tensor(state: pyspiel.State, player: int) -> np.ndarray:
   return np.asarray(state.observation_tensor(player), dtype=np.float32)
 
 
+def structured_feature_spec() -> dict[str, Any]:
+  """Returns the fixed structured feature schema shared with C++."""
+  global _STRUCTURED_FEATURE_SPEC_CACHE
+  if _STRUCTURED_FEATURE_SPEC_CACHE is None:
+    if not hasattr(pyspiel, "dune_imperium_structured_feature_spec"):
+      raise ValueError(
+          "pyspiel lacks dune_imperium_structured_feature_spec(); rebuild "
+          "OpenSpiel after the Dune structured feature upgrade."
+      )
+    raw = dict(pyspiel.dune_imperium_structured_feature_spec())
+    _STRUCTURED_FEATURE_SPEC_CACHE = {
+        "card_count": int(raw["card_count"]),
+        "global_scalar_count": int(raw["global_scalar_count"]),
+        "global_category_count": int(raw["global_category_count"]),
+        "player_scalar_count": int(raw["player_scalar_count"]),
+        "player_category_count": int(raw["player_category_count"]),
+        "hand_cards": int(raw["hand_cards"]),
+        "intrigue_cards": int(raw["intrigue_cards"]),
+        "discard_cards": int(raw["discard_cards"]),
+        "played_cards": int(raw["played_cards"]),
+        "revealed_cards": int(raw["revealed_cards"]),
+        "self_card_count": int(raw["self_card_count"]),
+        "public_card_count": int(raw["public_card_count"]),
+        "private_info_count": int(raw["private_info_count"]),
+        "max_players": int(raw["max_players"]),
+        "num_board_spaces": int(raw["num_board_spaces"]),
+        "imperium_row_size": int(raw["imperium_row_size"]),
+        "self_zone_lengths": tuple(int(value) for value in raw["self_zone_lengths"]),
+    }
+  return dict(_STRUCTURED_FEATURE_SPEC_CACHE)
+
+
+def structured_features(state: pyspiel.State, player: int) -> dict[str, np.ndarray]:
+  """Returns named structured feature arrays for one player view."""
+  if not hasattr(pyspiel, "dune_imperium_structured_features"):
+    raise ValueError(
+        "pyspiel lacks dune_imperium_structured_features(); rebuild "
+        "OpenSpiel after the Dune structured feature upgrade."
+    )
+  raw = dict(pyspiel.dune_imperium_structured_features(state, player))
+  features = {}
+  for key in FLOAT_FEATURE_KEYS:
+    features[key] = np.asarray(raw[key], dtype=np.float32)
+  for key in INT_FEATURE_KEYS:
+    features[key] = np.asarray(raw[key], dtype=np.int32)
+  for key in MASK_FEATURE_KEYS:
+    features[key] = np.asarray(raw[key], dtype=np.uint8)
+  return features
+
+
+def stack_structured_features(
+    feature_rows: Sequence[Mapping[str, np.ndarray]]
+) -> dict[str, np.ndarray]:
+  """Stacks several structured feature dicts into one batch dict."""
+  if not feature_rows:
+    raise ValueError("Expected at least one structured feature row to stack.")
+  batch = {}
+  for key in FEATURE_KEYS:
+    batch[key] = np.stack([np.asarray(row[key]) for row in feature_rows], axis=0)
+  return batch
+
+
+def feature_batch_to_torch_inputs(
+    feature_batch: Mapping[str, np.ndarray | torch.Tensor],
+    device: torch.device,
+) -> tuple[torch.Tensor, ...]:
+  """Casts a structured feature batch to the tensor tuple expected by the model."""
+  tensors = []
+  for key in MODEL_INPUT_KEYS:
+    value = feature_batch[key]
+    if isinstance(value, torch.Tensor):
+      tensor = value
+    else:
+      tensor = torch.from_numpy(np.asarray(value))
+    if key in FLOAT_FEATURE_KEYS:
+      tensor = tensor.to(device=device, dtype=torch.float32)
+    elif key in MASK_FEATURE_KEYS:
+      tensor = tensor.to(device=device, dtype=torch.bool)
+    else:
+      tensor = tensor.to(device=device, dtype=torch.int64)
+    tensors.append(tensor)
+  return tuple(tensors)
+
+
 def guided_evaluator_cache_key(state: pyspiel.State):
   """Returns the cheapest available cache key for guided evaluators."""
   if hasattr(pyspiel, "dune_imperium_guided_evaluator_cache_key"):
@@ -225,86 +387,722 @@ def resolve_guided_batch_wait_us(device: str | torch.device, requested: int) -> 
   """Resolves the native guided evaluator batch wait for the target device."""
   if requested > 0:
     return int(requested)
-  resolved_device = device if isinstance(device, torch.device) else torch.device(device)
+  resolved_device = (
+      device if isinstance(device, torch.device) else torch.device(device)
+  )
   return 200 if resolved_device.type == "mps" else 100
 
 
-def parse_hidden_sizes(spec: str | Sequence[int]) -> tuple[int, ...]:
-  """Parses a comma-separated hidden-size spec into a validated tuple."""
-  if isinstance(spec, str):
-    tokens = [token.strip() for token in spec.split(",") if token.strip()]
-  else:
-    tokens = [str(size).strip() for size in spec]
-  if not tokens:
-    raise ValueError("Expected at least one hidden layer size.")
-  hidden_sizes = tuple(int(token) for token in tokens)
-  if any(size <= 0 for size in hidden_sizes):
-    raise ValueError(f"Hidden sizes must be positive, got {hidden_sizes}.")
-  return hidden_sizes
-
-
-def apply_legal_mask(logits: torch.Tensor,
-                     legal_mask: torch.Tensor) -> torch.Tensor:
+def apply_legal_mask(logits: torch.Tensor, legal_mask: torch.Tensor) -> torch.Tensor:
   """Masks illegal actions with a large negative logit."""
   return logits.masked_fill(~legal_mask, torch.finfo(logits.dtype).min)
 
 
-class DunePolicyNet(nn.Module):
-  """Small policy/value MLP for the fixed Dune observation tensor."""
+@dataclass(frozen=True)
+class DuneModelConfig:
+  """Architecture config for the structured Dune student model."""
 
-  def __init__(
-      self,
-      observation_size: int,
-      num_actions: int,
-      hidden_sizes: Sequence[int] = (1024, 1024, 1024, 1024),
-  ):
+  card_count: int
+  num_actions: int = DEFAULT_NUM_ACTIONS
+  d_model: int = 256
+  num_layers: int = 6
+  num_heads: int = 8
+  ff_hidden: int = 1024
+  dropout: float = 0.0
+
+
+def default_model_config(
+    *,
+    num_actions: int = DEFAULT_NUM_ACTIONS,
+    d_model: int = 256,
+    num_layers: int = 6,
+    num_heads: int = 8,
+    ff_hidden: int = 1024,
+    dropout: float = 0.0,
+) -> DuneModelConfig:
+  spec = structured_feature_spec()
+  return DuneModelConfig(
+      card_count=int(spec["card_count"]),
+      num_actions=int(num_actions),
+      d_model=int(d_model),
+      num_layers=int(num_layers),
+      num_heads=int(num_heads),
+      ff_hidden=int(ff_hidden),
+      dropout=float(dropout),
+  )
+
+
+class ActionScorer(nn.Module):
+  """Small MLP scorer used across structured action families."""
+
+  def __init__(self, d_model: int):
     super().__init__()
-    self.observation_size = observation_size
-    self.num_actions = num_actions
-    self.hidden_sizes = tuple(hidden_sizes)
+    self.norm = nn.LayerNorm(d_model)
+    self.fc1 = nn.Linear(d_model, d_model)
+    self.fc2 = nn.Linear(d_model, 1)
 
-    layers = []
-    input_size = observation_size
-    for hidden_size in self.hidden_sizes:
-      layers.append(nn.Linear(input_size, hidden_size))
-      layers.append(nn.LayerNorm(hidden_size))
-      layers.append(nn.GELU())
-      input_size = hidden_size
-    self.trunk = nn.Sequential(*layers)
-    self.policy_head = nn.Linear(input_size, num_actions)
-    self.value_head = nn.Linear(input_size, 1)
+  def forward(self, features: torch.Tensor) -> torch.Tensor:
+    hidden = torch.nn.functional.gelu(self.fc1(self.norm(features)))
+    return self.fc2(hidden).squeeze(-1)
 
-  def forward(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    features = self.trunk(observation)
-    logits = self.policy_head(features)
-    value = self.value_head(features).squeeze(-1)
-    return logits, value
+
+class DuneStructuredPolicyNet(nn.Module):
+  """Structured Transformer policy/value network for Dune: Imperium."""
+
+  def __init__(self, config: DuneModelConfig):
+    super().__init__()
+    spec = structured_feature_spec()
+    self.config = config
+    self.num_actions = int(config.num_actions)
+    self.card_vocab_size = int(config.card_count) + 1
+    self.max_players = int(spec["max_players"])
+    self.num_board_spaces = int(spec["num_board_spaces"])
+    self.row_size = int(spec["imperium_row_size"])
+    self.hand_slots = int(spec["hand_cards"])
+    self.intrigue_slots = int(spec["intrigue_cards"])
+    self.discard_slots = int(spec["discard_cards"])
+    self.played_slots = int(spec["played_cards"])
+    self.revealed_slots = int(spec["revealed_cards"])
+    self.self_card_count = int(spec["self_card_count"])
+    self.public_card_count = int(spec["public_card_count"])
+
+    self.cls_token = nn.Parameter(torch.zeros(1, 1, config.d_model))
+    self.global_scalar_proj = nn.Linear(
+        int(spec["global_scalar_count"]), config.d_model
+    )
+    self.player_scalar_proj = nn.Linear(
+        int(spec["player_scalar_count"]), config.d_model
+    )
+    self.board_proj = nn.Linear(self.max_players, config.d_model)
+
+    self.card_embedding = nn.Embedding(
+        self.card_vocab_size, config.d_model, padding_idx=0
+    )
+    self.leader_embedding = nn.Embedding(
+        self.card_vocab_size, config.d_model, padding_idx=0
+    )
+    self.relative_seat_embedding = nn.Embedding(self.max_players + 1, config.d_model)
+    self.phase_embedding = nn.Embedding(5, config.d_model)
+    self.pending_decision_embedding = nn.Embedding(23, config.d_model)
+    self.pending_continuation_embedding = nn.Embedding(6, config.d_model)
+    self.control_space_embedding = nn.Embedding(4, config.d_model)
+    self.blocked_space_embedding = nn.Embedding(self.num_board_spaces + 1, config.d_model)
+    self.faction_embedding = nn.Embedding(5, config.d_model)
+    self.board_space_embedding = nn.Embedding(self.num_board_spaces, config.d_model)
+    self.row_slot_embedding = nn.Embedding(self.row_size, config.d_model)
+    self.zone_embedding = nn.Embedding(7, config.d_model)
+    self.slot_embedding = nn.Embedding(self.discard_slots, config.d_model)
+    self.action_embedding = nn.Embedding(self.num_actions, config.d_model)
+
+    encoder_layer = nn.TransformerEncoderLayer(
+        d_model=config.d_model,
+        nhead=config.num_heads,
+        dim_feedforward=config.ff_hidden,
+        dropout=config.dropout,
+        activation="gelu",
+        batch_first=True,
+        norm_first=True,
+    )
+    self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=config.num_layers)
+    self.final_norm = nn.LayerNorm(config.d_model)
+
+    self.scalar_action_scorer = ActionScorer(config.d_model)
+    self.single_token_action_scorer = ActionScorer(config.d_model)
+    self.pair_token_action_scorer = ActionScorer(config.d_model)
+    self.count_action_scorer = ActionScorer(config.d_model)
+    self.value_head = nn.Sequential(
+        nn.LayerNorm(config.d_model),
+        nn.Linear(config.d_model, config.d_model),
+        nn.GELU(),
+        nn.Linear(config.d_model, 1),
+    )
+
+    self._register_feature_layout_buffers()
+    self._register_action_layout_buffers()
+
+  def _register_feature_layout_buffers(self) -> None:
+    seat_ids = torch.arange(self.max_players, dtype=torch.int64)
+    row_slot_ids = torch.arange(self.row_size, dtype=torch.int64)
+
+    self_zone_ids = []
+    self_slot_ids = []
+    zone_id = 0
+    for zone_length in (
+        self.hand_slots,
+        self.intrigue_slots,
+        self.discard_slots,
+        self.played_slots,
+        self.revealed_slots,
+    ):
+      self_zone_ids.extend([zone_id] * zone_length)
+      self_slot_ids.extend(list(range(zone_length)))
+      zone_id += 1
+
+    public_zone_ids = []
+    public_slot_ids = []
+    public_seat_ids = []
+    for seat in range(self.max_players):
+      public_zone_ids.extend([5] * self.played_slots)
+      public_slot_ids.extend(list(range(self.played_slots)))
+      public_seat_ids.extend([seat] * self.played_slots)
+      public_zone_ids.extend([6] * self.revealed_slots)
+      public_slot_ids.extend(list(range(self.revealed_slots)))
+      public_seat_ids.extend([seat] * self.revealed_slots)
+
+    self.register_buffer("player_token_seat_ids", seat_ids, persistent=False)
+    self.register_buffer("row_slot_ids", row_slot_ids, persistent=False)
+    self.register_buffer(
+        "self_zone_ids", torch.tensor(self_zone_ids, dtype=torch.int64), persistent=False
+    )
+    self.register_buffer(
+        "self_slot_ids", torch.tensor(self_slot_ids, dtype=torch.int64), persistent=False
+    )
+    self.register_buffer(
+        "public_zone_ids",
+        torch.tensor(public_zone_ids, dtype=torch.int64),
+        persistent=False,
+    )
+    self.register_buffer(
+        "public_slot_ids",
+        torch.tensor(public_slot_ids, dtype=torch.int64),
+        persistent=False,
+    )
+    self.register_buffer(
+        "public_seat_ids",
+        torch.tensor(public_seat_ids, dtype=torch.int64),
+        persistent=False,
+    )
+
+  def _register_action_layout_buffers(self) -> None:
+    play_agent_ids = []
+    for hand_index in range(self.hand_slots):
+      for space in range(self.num_board_spaces):
+        play_agent_ids.append(
+            ACTION_PLAY_AGENT_BASE + hand_index * self.num_board_spaces + space
+        )
+    self.register_buffer(
+        "play_agent_action_ids",
+        torch.tensor(play_agent_ids, dtype=torch.int64).reshape(
+            self.hand_slots, self.num_board_spaces
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "buy_row_action_ids",
+        torch.arange(ACTION_BUY_BASE, ACTION_BUY_BASE + self.row_size, dtype=torch.int64),
+        persistent=False,
+    )
+    self.register_buffer(
+        "plot_intrigue_action_ids",
+        torch.arange(
+            ACTION_PLAY_PLOT_INTRIGUE_BASE,
+            ACTION_PLAY_PLOT_INTRIGUE_BASE + self.intrigue_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "combat_intrigue_action_ids",
+        torch.arange(
+            ACTION_PLAY_COMBAT_INTRIGUE_BASE,
+            ACTION_PLAY_COMBAT_INTRIGUE_BASE + self.intrigue_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "choose_faction_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_FACTION_BASE,
+            ACTION_CHOOSE_FACTION_BASE + 4,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "other_memory_discard_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_OTHER_MEMORY_DISCARD_BASE,
+            ACTION_CHOOSE_OTHER_MEMORY_DISCARD_BASE + self.discard_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "choose_row_slot_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_ROW_SLOT_BASE,
+            ACTION_CHOOSE_ROW_SLOT_BASE + self.row_size,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "bypass_row_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_BYPASS_PROTOCOL_BASE,
+            ACTION_CHOOSE_BYPASS_PROTOCOL_BASE + 10,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "shifting_source_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_SHIFTING_SOURCE_BASE,
+            ACTION_CHOOSE_SHIFTING_SOURCE_BASE + 4,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "demand_respect_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_DEMAND_RESPECT_BASE,
+            ACTION_CHOOSE_DEMAND_RESPECT_BASE + 8,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "choose_board_space_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_BOARD_SPACE_BASE,
+            ACTION_CHOOSE_BOARD_SPACE_BASE + self.num_board_spaces,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "sell_melange_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_SELL_MELANGE_BASE,
+            ACTION_CHOOSE_SELL_MELANGE_BASE + 6,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "combat_deploy_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_COMBAT_DEPLOY_BASE,
+            ACTION_CHOOSE_COMBAT_DEPLOY_BASE + MAX_TROOP_CHOICE_COUNT,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "trash_hand_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_TRASH_HAND_BASE,
+            ACTION_CHOOSE_TRASH_HAND_BASE + self.hand_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "trash_discard_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_TRASH_DISCARD_BASE,
+            ACTION_CHOOSE_TRASH_DISCARD_BASE + self.discard_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "trash_played_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_TRASH_PLAYED_BASE,
+            ACTION_CHOOSE_TRASH_PLAYED_BASE + self.played_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    self.register_buffer(
+        "discard_hand_action_ids",
+        torch.arange(
+            ACTION_CHOOSE_DISCARD_HAND_BASE,
+            ACTION_CHOOSE_DISCARD_HAND_BASE + self.hand_slots,
+            dtype=torch.int64,
+        ),
+        persistent=False,
+    )
+    scalar_action_ids = [
+        ACTION_REVEAL_TURN,
+        ACTION_END_REVEAL,
+        ACTION_COMBAT_PASS,
+        BUY_ARRAKIS_LIAISON,
+        BUY_SPICE_MUST_FLOW,
+        BUY_MANIPULATED_CARD,
+        ACTION_CHOOSE_FIRM_GRIP_SKIP,
+        ACTION_CHOOSE_FIRM_GRIP_GUILD,
+        ACTION_CHOOSE_FIRM_GRIP_BENE,
+        ACTION_CHOOSE_FIRM_GRIP_FREMEN,
+        ACTION_CHOOSE_GUILD_AMBASSADOR_INFLUENCE,
+        ACTION_CHOOSE_GUILD_AMBASSADOR_SPICE,
+        ACTION_CHOOSE_OTHER_MEMORY_DRAW,
+        ACTION_CHOOSE_BYPASS_PROTOCOL_BASE + 10,
+        ACTION_CHOOSE_BYPASS_PROTOCOL_BASE + 11,
+        ACTION_CHOOSE_BYPASS_PROTOCOL_BASE + 12,
+        ACTION_CHOOSE_BYPASS_PROTOCOL_BASE + 13,
+        ACTION_CHOOSE_SHIFTING_SKIP,
+        ACTION_CHOOSE_TEST_OF_HUMANITY_DISCARD,
+        ACTION_CHOOSE_TEST_OF_HUMANITY_LOSE_TROOP,
+        ACTION_CHOOSE_MODAL_A,
+        ACTION_CHOOSE_MODAL_B,
+        ACTION_CHOOSE_MODAL_C,
+        ACTION_CHOOSE_TRASH_SKIP,
+    ]
+    self.register_buffer(
+        "scalar_action_ids", torch.tensor(scalar_action_ids, dtype=torch.int64), persistent=False
+    )
+
+  def _sum_global_category_embeddings(
+      self, global_categories: torch.Tensor
+  ) -> torch.Tensor:
+    result = self.phase_embedding(global_categories[:, 0])
+    result = result + self.relative_seat_embedding(global_categories[:, 1])
+    result = result + self.relative_seat_embedding(global_categories[:, 2])
+    result = result + self.pending_decision_embedding(global_categories[:, 3])
+    result = result + self.pending_continuation_embedding(global_categories[:, 4])
+    result = result + self.card_embedding(global_categories[:, 5])
+    result = result + self.control_space_embedding(global_categories[:, 6])
+    result = result + self.relative_seat_embedding(global_categories[:, 7])
+    result = result + self.relative_seat_embedding(global_categories[:, 8])
+    result = result + self.relative_seat_embedding(global_categories[:, 9])
+    result = result + self.relative_seat_embedding(global_categories[:, 10])
+    result = result + self.relative_seat_embedding(global_categories[:, 11])
+    result = result + self.relative_seat_embedding(global_categories[:, 12])
+    result = result + self.relative_seat_embedding(global_categories[:, 13])
+    result = result + self.relative_seat_embedding(global_categories[:, 14])
+    return result
+
+  def _sum_private_info_embeddings(self, private_info: torch.Tensor) -> torch.Tensor:
+    return (
+        self.card_embedding(private_info[:, 0])
+        + self.faction_embedding(private_info[:, 1])
+        + self.faction_embedding(private_info[:, 2])
+    )
+
+  def _encode_tokens(
+      self,
+      global_scalars: torch.Tensor,
+      global_categories: torch.Tensor,
+      player_scalars: torch.Tensor,
+      player_categories: torch.Tensor,
+      board_counts: torch.Tensor,
+      row_cards: torch.Tensor,
+      self_cards: torch.Tensor,
+      self_card_mask: torch.Tensor,
+      public_cards: torch.Tensor,
+      public_card_mask: torch.Tensor,
+      private_info: torch.Tensor,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    batch_size = global_scalars.shape[0]
+    cls_token = self.cls_token.expand(batch_size, -1, -1)
+
+    global_token = self.global_scalar_proj(global_scalars)
+    global_token = global_token + self._sum_global_category_embeddings(global_categories)
+    global_token = global_token + self._sum_private_info_embeddings(private_info)
+    global_token = global_token.unsqueeze(1)
+
+    player_tokens = self.player_scalar_proj(player_scalars)
+    player_tokens = player_tokens + self.relative_seat_embedding(
+        self.player_token_seat_ids
+    ).unsqueeze(0)
+    player_tokens = player_tokens + self.leader_embedding(player_categories[:, :, 0])
+    player_tokens = player_tokens + self.card_embedding(player_categories[:, :, 1])
+    player_tokens = player_tokens + self.blocked_space_embedding(
+        player_categories[:, :, 2]
+    )
+
+    board_tokens = self.board_proj(board_counts)
+    board_tokens = board_tokens + self.board_space_embedding.weight.unsqueeze(0)
+
+    row_tokens = self.card_embedding(row_cards)
+    row_tokens = row_tokens + self.row_slot_embedding(self.row_slot_ids).unsqueeze(0)
+
+    self_tokens = self.card_embedding(self_cards)
+    self_tokens = self_tokens + self.zone_embedding(self.self_zone_ids).unsqueeze(0)
+    self_tokens = self_tokens + self.slot_embedding(self.self_slot_ids).unsqueeze(0)
+
+    public_tokens = self.card_embedding(public_cards)
+    public_tokens = public_tokens + self.zone_embedding(self.public_zone_ids).unsqueeze(0)
+    public_tokens = public_tokens + self.slot_embedding(self.public_slot_ids).unsqueeze(0)
+    public_tokens = public_tokens + self.relative_seat_embedding(
+        self.public_seat_ids + 1
+    ).unsqueeze(0)
+
+    tokens = torch.cat(
+        (
+            cls_token,
+            global_token,
+            player_tokens,
+            board_tokens,
+            row_tokens,
+            self_tokens,
+            public_tokens,
+        ),
+        dim=1,
+    )
+    always_visible = torch.zeros(
+        (batch_size, 1 + 1 + self.max_players + self.num_board_spaces + self.row_size),
+        dtype=torch.bool,
+        device=global_scalars.device,
+    )
+    padding_mask = torch.cat(
+        (
+            always_visible,
+            torch.eq(self_card_mask, 0),
+            torch.eq(public_card_mask, 0),
+        ),
+        dim=1,
+    )
+    encoded = self.final_norm(self.encoder(tokens, src_key_padding_mask=padding_mask))
+    return encoded, padding_mask
+
+  def _index_copy_columns(
+      self, logits: torch.Tensor, action_ids: torch.Tensor, values: torch.Tensor
+  ) -> torch.Tensor:
+    # MPS does not implement index_copy for this 2-D write pattern. Scatter keeps
+    # the same semantics for our disjoint action families and works on CPU, CUDA,
+    # MPS, and TorchScript.
+    action_index = action_ids.unsqueeze(0).expand(logits.shape[0], action_ids.shape[0])
+    return logits.scatter(1, action_index, values)
+
+  def _score_scalar_actions(
+      self, cls_token: torch.Tensor, action_ids: torch.Tensor
+  ) -> torch.Tensor:
+    features = cls_token.unsqueeze(1) + self.action_embedding(action_ids).unsqueeze(0)
+    return self.scalar_action_scorer(features)
+
+  def _score_single_token_actions(
+      self, cls_token: torch.Tensor, tokens: torch.Tensor, action_ids: torch.Tensor
+  ) -> torch.Tensor:
+    features = (
+        cls_token.unsqueeze(1)
+        + tokens
+        + self.action_embedding(action_ids).unsqueeze(0)
+    )
+    return self.single_token_action_scorer(features)
+
+  def _score_pair_actions(
+      self,
+      cls_token: torch.Tensor,
+      first_tokens: torch.Tensor,
+      second_tokens: torch.Tensor,
+      action_ids: torch.Tensor,
+  ) -> torch.Tensor:
+    pair_features = (
+        cls_token[:, None, None, :]
+        + first_tokens[:, :, None, :]
+        + second_tokens[:, None, :, :]
+        + self.action_embedding(action_ids).unsqueeze(0)
+    )
+    return self.pair_token_action_scorer(pair_features)
+
+  def forward(
+      self,
+      global_scalars: torch.Tensor,
+      global_categories: torch.Tensor,
+      player_scalars: torch.Tensor,
+      player_categories: torch.Tensor,
+      board_counts: torch.Tensor,
+      row_cards: torch.Tensor,
+      self_cards: torch.Tensor,
+      self_card_mask: torch.Tensor,
+      public_cards: torch.Tensor,
+      public_card_mask: torch.Tensor,
+      private_info: torch.Tensor,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    encoded, _ = self._encode_tokens(
+        global_scalars,
+        global_categories,
+        player_scalars,
+        player_categories,
+        board_counts,
+        row_cards,
+        self_cards,
+        self_card_mask,
+        public_cards,
+        public_card_mask,
+        private_info,
+    )
+
+    batch_size = encoded.shape[0]
+    logits = encoded.new_full((batch_size, self.num_actions), -1.0e9)
+
+    cls_token = encoded[:, 0, :]
+    board_start = 1 + 1 + self.max_players
+    row_start = board_start + self.num_board_spaces
+    self_start = row_start + self.row_size
+
+    player_tokens = encoded[:, 2 : 2 + self.max_players, :]
+    board_tokens = encoded[:, board_start:row_start, :]
+    row_tokens = encoded[:, row_start:self_start, :]
+
+    hand_end = self_start + self.hand_slots
+    intrigue_end = hand_end + self.intrigue_slots
+    discard_end = intrigue_end + self.discard_slots
+    played_end = discard_end + self.played_slots
+    revealed_end = played_end + self.revealed_slots
+    hand_tokens = encoded[:, self_start:hand_end, :]
+    intrigue_tokens = encoded[:, hand_end:intrigue_end, :]
+    discard_tokens = encoded[:, intrigue_end:discard_end, :]
+    played_tokens = encoded[:, discard_end:played_end, :]
+
+    logits = self._index_copy_columns(
+        logits,
+        self.scalar_action_ids,
+        self._score_scalar_actions(cls_token, self.scalar_action_ids),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.buy_row_action_ids,
+        self._score_single_token_actions(cls_token, row_tokens, self.buy_row_action_ids),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.plot_intrigue_action_ids,
+        self._score_single_token_actions(
+            cls_token, intrigue_tokens, self.plot_intrigue_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.combat_intrigue_action_ids,
+        self._score_single_token_actions(
+            cls_token, intrigue_tokens, self.combat_intrigue_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.choose_faction_action_ids,
+        self._score_scalar_actions(cls_token, self.choose_faction_action_ids),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.other_memory_discard_action_ids,
+        self._score_single_token_actions(
+            cls_token, discard_tokens, self.other_memory_discard_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.choose_row_slot_action_ids,
+        self._score_single_token_actions(
+            cls_token, row_tokens, self.choose_row_slot_action_ids
+        ),
+    )
+    bypass_row_tokens = row_tokens.repeat(1, 2, 1)
+    logits = self._index_copy_columns(
+        logits,
+        self.bypass_row_action_ids,
+        self._score_single_token_actions(
+            cls_token, bypass_row_tokens, self.bypass_row_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.shifting_source_action_ids,
+        self._score_scalar_actions(cls_token, self.shifting_source_action_ids),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.demand_respect_action_ids,
+        self._score_scalar_actions(cls_token, self.demand_respect_action_ids),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.choose_board_space_action_ids,
+        self._score_single_token_actions(
+            cls_token, board_tokens, self.choose_board_space_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.sell_melange_action_ids,
+        self._score_scalar_actions(cls_token, self.sell_melange_action_ids),
+    )
+    count_features = cls_token.unsqueeze(1) + self.action_embedding(
+        self.combat_deploy_action_ids
+    ).unsqueeze(0)
+    logits = self._index_copy_columns(
+        logits,
+        self.combat_deploy_action_ids,
+        self.count_action_scorer(count_features),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.trash_hand_action_ids,
+        self._score_single_token_actions(
+            cls_token, hand_tokens, self.trash_hand_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.trash_discard_action_ids,
+        self._score_single_token_actions(
+            cls_token, discard_tokens, self.trash_discard_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.trash_played_action_ids,
+        self._score_single_token_actions(
+            cls_token, played_tokens, self.trash_played_action_ids
+        ),
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.discard_hand_action_ids,
+        self._score_single_token_actions(
+            cls_token, hand_tokens, self.discard_hand_action_ids
+        ),
+    )
+    play_agent_scores = self._score_pair_actions(
+        cls_token,
+        hand_tokens,
+        board_tokens,
+        self.play_agent_action_ids,
+    )
+    logits = self._index_copy_columns(
+        logits,
+        self.play_agent_action_ids.reshape(-1),
+        play_agent_scores.reshape(batch_size, -1),
+    )
+
+    value_features = cls_token + player_tokens[:, 0, :]
+    values = self.value_head(value_features).squeeze(-1)
+    return logits, values
 
 
 @dataclass(frozen=True)
 class CheckpointMetadata:
-  observation_size: int
-  num_actions: int
-  hidden_sizes: tuple[int, ...]
+  model_arch: str
+  model_config: DuneModelConfig
   value_mean: float
   value_std: float
 
 
+def create_model(config: DuneModelConfig) -> DuneStructuredPolicyNet:
+  return DuneStructuredPolicyNet(config)
+
+
 def save_checkpoint(
     path: str | Path,
-    model: DunePolicyNet,
+    model: DuneStructuredPolicyNet,
     optimizer: torch.optim.Optimizer | None,
     epoch: int,
     value_mean: float,
     value_std: float,
 ) -> None:
   checkpoint = {
+      "model_arch": MODEL_ARCH,
+      "model_config": asdict(model.config),
       "model_state_dict": model.state_dict(),
       "optimizer_state_dict": optimizer.state_dict() if optimizer else None,
-      "epoch": epoch,
-      "observation_size": model.observation_size,
-      "num_actions": model.num_actions,
-      "hidden_sizes": list(model.hidden_sizes),
+      "epoch": int(epoch),
       "value_mean": float(value_mean),
       "value_std": float(value_std),
   }
@@ -313,20 +1111,26 @@ def save_checkpoint(
 
 def load_checkpoint(
     path: str | Path, device: torch.device
-) -> tuple[DunePolicyNet, CheckpointMetadata, dict]:
+) -> tuple[DuneStructuredPolicyNet, CheckpointMetadata, dict[str, Any]]:
   checkpoint = torch.load(path, map_location=device)
-  model = DunePolicyNet(
-      observation_size=int(checkpoint["observation_size"]),
-      num_actions=int(checkpoint["num_actions"]),
-      hidden_sizes=tuple(checkpoint["hidden_sizes"]),
-  )
+  model_arch = str(checkpoint.get("model_arch", ""))
+  if model_arch != MODEL_ARCH:
+    raise ValueError(
+        "Legacy Dune checkpoints are incompatible with the structured "
+        f"student model ({MODEL_ARCH}). Fresh retraining is required."
+    )
+  if "model_config" not in checkpoint:
+    raise ValueError(
+        f"Checkpoint {path} is missing model_config; retraining is required."
+    )
+  model_config = DuneModelConfig(**dict(checkpoint["model_config"]))
+  model = create_model(model_config)
   model.load_state_dict(checkpoint["model_state_dict"])
   model.to(device)
   model.eval()
   metadata = CheckpointMetadata(
-      observation_size=model.observation_size,
-      num_actions=model.num_actions,
-      hidden_sizes=model.hidden_sizes,
+      model_arch=model_arch,
+      model_config=model_config,
       value_mean=float(checkpoint.get("value_mean", 0.0)),
       value_std=float(checkpoint.get("value_std", 1.0)),
   )
@@ -338,7 +1142,7 @@ class TorchScriptPolicyModule(nn.Module):
 
   def __init__(
       self,
-      model: DunePolicyNet,
+      model: DuneStructuredPolicyNet,
       *,
       value_mean: float,
       value_std: float,
@@ -352,13 +1156,38 @@ class TorchScriptPolicyModule(nn.Module):
         "value_std", torch.tensor(float(value_std), dtype=torch.float32)
     )
 
-  def forward(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    return self.model(observation)
+  def forward(
+      self,
+      global_scalars: torch.Tensor,
+      global_categories: torch.Tensor,
+      player_scalars: torch.Tensor,
+      player_categories: torch.Tensor,
+      board_counts: torch.Tensor,
+      row_cards: torch.Tensor,
+      self_cards: torch.Tensor,
+      self_card_mask: torch.Tensor,
+      public_cards: torch.Tensor,
+      public_card_mask: torch.Tensor,
+      private_info: torch.Tensor,
+  ) -> tuple[torch.Tensor, torch.Tensor]:
+    return self.model(
+        global_scalars,
+        global_categories,
+        player_scalars,
+        player_categories,
+        board_counts,
+        row_cards,
+        self_cards,
+        self_card_mask,
+        public_cards,
+        public_card_mask,
+        private_info,
+    )
 
 
 def export_torchscript_model(
     path: str | Path,
-    model: DunePolicyNet,
+    model: DuneStructuredPolicyNet,
     *,
     value_mean: float,
     value_std: float,
@@ -366,11 +1195,7 @@ def export_torchscript_model(
   """Exports a distilled checkpoint as a TorchScript artifact for C++ search."""
   path = Path(path)
   path.parent.mkdir(parents=True, exist_ok=True)
-  export_model = DunePolicyNet(
-      observation_size=model.observation_size,
-      num_actions=model.num_actions,
-      hidden_sizes=model.hidden_sizes,
-  )
+  export_model = create_model(model.config)
   export_model.load_state_dict(model.state_dict())
   export_model.eval()
   scripted = torch.jit.script(
@@ -434,7 +1259,7 @@ class StudentPolicyBot:
   def __init__(
       self,
       player_id: int,
-      model: DunePolicyNet,
+      model: DuneStructuredPolicyNet,
       device: torch.device,
       temperature: float = 0.0,
   ):
@@ -464,19 +1289,21 @@ class StudentPolicyBot:
   ) -> tuple[list[tuple[int, float]], int]:
     legal_actions = state.legal_actions()
     mask_np = legal_action_mask(state)
-    obs = torch.from_numpy(observation_tensor(state, self._player_id)).unsqueeze(0)
-    mask = torch.from_numpy(mask_np.astype(np.bool_)).unsqueeze(0)
-    obs = obs.to(self._device)
-    mask = mask.to(self._device)
+    feature_batch = stack_structured_features(
+        [structured_features(state, self._player_id)]
+    )
+    mask = torch.from_numpy(mask_np.astype(np.bool_)).unsqueeze(0).to(self._device)
+    model_inputs = feature_batch_to_torch_inputs(feature_batch, self._device)
 
     with torch.inference_mode():
-      logits, _ = self._model(obs)
+      logits, _ = self._model(*model_inputs)
       masked_logits = apply_legal_mask(logits, mask)
       probs = torch.softmax(masked_logits, dim=-1).squeeze(0).cpu().numpy()
 
     if self._temperature > 0.0:
-      legal_probs = np.asarray([probs[action] for action in legal_actions],
-                               dtype=np.float64)
+      legal_probs = np.asarray(
+          [probs[action] for action in legal_actions], dtype=np.float64
+      )
       legal_probs = np.power(legal_probs, 1.0 / self._temperature)
       if legal_probs.sum() == 0.0:
         legal_probs[:] = 1.0
@@ -493,7 +1320,7 @@ class PolicyValueEvaluator(mcts.Evaluator):
 
   def __init__(
       self,
-      model: DunePolicyNet,
+      model: DuneStructuredPolicyNet,
       device: torch.device,
       value_mean: float,
       value_std: float,
@@ -509,8 +1336,9 @@ class PolicyValueEvaluator(mcts.Evaluator):
   def _normalize_legal_probs(
       self, probs: np.ndarray, legal_actions: Sequence[int]
   ) -> list[tuple[int, float]]:
-    legal_probs = np.asarray([probs[action] for action in legal_actions],
-                             dtype=np.float64)
+    legal_probs = np.asarray(
+        [probs[action] for action in legal_actions], dtype=np.float64
+    )
     total = float(legal_probs.sum())
     if not np.isfinite(total) or total <= 0.0:
       legal_probs.fill(1.0 / max(len(legal_actions), 1))
@@ -529,11 +1357,9 @@ class PolicyValueEvaluator(mcts.Evaluator):
       return self._cache[key]
 
     num_players = state.get_game().num_players()
-    observations = np.stack(
-        [observation_tensor(state, player_id) for player_id in range(num_players)],
-        axis=0,
-    )
-    observations_t = torch.from_numpy(observations).to(self._device)
+    feature_rows = [structured_features(state, player_id) for player_id in range(num_players)]
+    feature_batch = stack_structured_features(feature_rows)
+    model_inputs = feature_batch_to_torch_inputs(feature_batch, self._device)
     current_player = state.current_player()
     legal_actions = state.legal_actions()
     legal_mask_t = torch.from_numpy(
@@ -541,7 +1367,7 @@ class PolicyValueEvaluator(mcts.Evaluator):
     ).unsqueeze(0).to(self._device)
 
     with torch.inference_mode():
-      logits_t, values_t = self._model(observations_t)
+      logits_t, values_t = self._model(*model_inputs)
       current_logits_t = logits_t[current_player].unsqueeze(0)
       masked_logits_t = apply_legal_mask(current_logits_t, legal_mask_t)
       probs = torch.softmax(masked_logits_t, dim=-1).squeeze(0).cpu().numpy()
@@ -618,7 +1444,7 @@ def create_guided_ismcts_bot(
     *,
     game: pyspiel.Game,
     player_id: int,
-    model: DunePolicyNet,
+    model: DuneStructuredPolicyNet,
     metadata: CheckpointMetadata,
     device: torch.device,
     seed: int,
@@ -629,9 +1455,7 @@ def create_guided_ismcts_bot(
     child_selection_policy: str = "puct",
 ) -> GuidedISMCTSBot:
   """Builds a Python ISMCTS bot guided by a distilled policy/value net."""
-  selection_policy = guided_child_selection_policy_enum(
-      child_selection_policy
-  )
+  selection_policy = guided_child_selection_policy_enum(child_selection_policy)
   evaluator = PolicyValueEvaluator(
       model=model,
       device=device,
